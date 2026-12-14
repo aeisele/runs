@@ -1,0 +1,41 @@
+repository	type	status	blocking diagnostics
+iamgio/quarkdown	JetRunConfigurationType	unsupported	E_UNSUPPORTED_TYPE(type)
+apache/ozone	Application	needs_resolution	-
+asciidocfx/AsciidocFX	Application	unsupported	E_UNSUPPORTED_FIELD(VM_PARAMETERS)
+flowdriveai/flowpilot	Application	needs_resolution	-
+qaiu/netdisk-fast-download	Application	needs_resolution	-
+kennycason/kumo	Application	needs_resolution	-
+jarvis2f/telegram-files	Application	unsupported	E_UNSUPPORTED_FIELD(option/option), E_UNSUPPORTED_FIELD(envFilePaths)
+IReaderorg/IReader	JetRunConfigurationType	unsupported	E_UNSUPPORTED_TYPE(type)
+YiiGuxing/TranslationPlugin	GradleRunConfiguration	supported	-
+selenide/selenide	GradleRunConfiguration	supported	-
+pbreault/adb-idea	GradleRunConfiguration	supported	-
+SimonSchubert/LinuxCommandLibrary	GradleRunConfiguration	supported	-
+DroidKaigi/conference-app-2023	GradleRunConfiguration	supported	-
+uwolfer/gerrit-intellij-plugin	GradleRunConfiguration	supported	-
+valentinilk/compose-shimmer	GradleRunConfiguration	supported	-
+ansman/kotshi	GradleRunConfiguration	supported	-
+bucket4j/bucket4j	MavenRunConfiguration	supported	-
+primefaces/primefaces	MavenRunConfiguration	invalid	E_INVALID_FIELD(goals)
+jenkinsci/configuration-as-code-plugin	MavenRunConfiguration	unsupported	E_UNSUPPORTED_FIELD(jreName)
+theotherp/nzbhydra2	MavenRunConfiguration	supported	-
+Pi4J/pi4j	MavenRunConfiguration	unsupported	E_UNSUPPORTED_FIELD(jreName)
+bsommerfeld/pathetic	MavenRunConfiguration	supported	-
+memiiso/debezium-server-iceberg	MavenRunConfiguration	supported	-
+finos/legend-engine	MavenRunConfiguration	supported	-
+AxonIQ/AxonFramework	SpringBootApplicationConfigurationType	unsupported	E_UNSUPPORTED_FIELD(extension)
+FlowCI/flow-core-x	SpringBootApplicationConfigurationType	unsupported	E_UNSUPPORTED_FIELD(VM_PARAMETERS)
+juejin-wuyang/memberclub	SpringBootApplicationConfigurationType	needs_resolution	-
+jdereg/json-io	SpringBootApplicationConfigurationType	needs_resolution	-
+namastack/namastack-outbox	CompoundRunConfigurationType	unsupported	E_UNSUPPORTED_TYPE(type)
+Darkside138/DiscordSoundboard	SpringBootApplicationConfigurationType	needs_resolution	-
+Griefed/ServerPackCreator	SpringBootApplicationConfigurationType	unsupported	E_UNSUPPORTED_FIELD(FRAME_DEACTIVATION_UPDATE_POLICY), E_UNKNOWN_MACRO(WORKING_DIRECTORY)
+zowe/api-layer	SpringBootApplicationConfigurationType	unsupported	E_UNSUPPORTED_FIELD(SHORTEN_COMMAND_LINE), E_UNSUPPORTED_FIELD(VM_PARAMETERS)
+fulcrologic/fulcro	ClojureREPL	unsupported	E_UNSUPPORTED_TYPE(type)
+confluentinc/parallel-consumer	JUnit	unsupported	E_UNSUPPORTED_TYPE(type)
+android/platform-samples	AndroidRunConfigurationType	unsupported	E_UNSUPPORTED_TYPE(type)
+aaa1115910/bv	AndroidRunConfigurationType	unsupported	E_UNSUPPORTED_TYPE(type)
+keymapperorg/KeyMapper	AndroidRunConfigurationType	unsupported	E_UNSUPPORTED_TYPE(type)
+MovingBlocks/TerasologyLauncher	Application	unsupported	E_UNSUPPORTED_FIELD(output_file), E_UNSUPPORTED_FIELD(INCLUDE_PROVIDED_SCOPE), E_UNSUPPORTED_FIELD(shortenClasspath), E_UNSUPPORTED_FIELD(RunnerSettings)
+trynoice/android-app	AndroidRunConfigurationType	unsupported	E_UNSUPPORTED_TYPE(type)
+AchetaGames/Epic-Asset-Manager	ShConfigurationType	unsupported	E_UNSUPPORTED_TYPE(type)

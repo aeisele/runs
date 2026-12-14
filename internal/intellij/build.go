@@ -122,6 +122,11 @@ func (a *adapter) buildConfig(n *node, tool, factory, settings string) {
 			a.unsupported(c.name)
 		}
 	}
+	// IntelliJ can serialize the entire Gradle command in scriptParameters
+	// with an empty task list. Only split off an explicit leading task.
+	if tool == "gradle" && len(b.Tasks) == 0 && len(b.Options) > 0 && !strings.HasPrefix(b.Options[0], "-") {
+		b.Tasks, b.Options = b.Options[:1:1], b.Options[1:]
+	}
 	items, field, dirField := b.Tasks, "taskNames", "externalProjectPath"
 	if tool == "maven" {
 		items, field, dirField = b.Goals, "goals", "workingDirPath"

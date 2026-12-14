@@ -1,0 +1,41 @@
+repository	path	blob	license
+iamgio/quarkdown	.run/CLI_Mock.run.xml	190c941ce3c94d29e90e5f1cc2f13ebfb4acfb41	GPL-3.0
+apache/ozone	.run/Recon.run.xml	af193029dc4f7356defe297b8f0bbb4a5283ae44	Apache-2.0
+asciidocfx/AsciidocFX	.run/AppStarter.run.xml	802ce50ce53c1a3b501a35e1b2c0acd276b3af4b	Apache-2.0
+flowdriveai/flowpilot	.run/Headless.run.xml	dc3e8ab70f124ad29ef68e1d2930d37817ccc46f	GPL-3.0
+qaiu/netdisk-fast-download	.run/AppMain.run.xml	af708b02300a3c590cb69636082efbc1382ab55a	MIT
+kennycason/kumo	.run/JPanelDemo.run.xml	3289c7f1f3e91163f217d2f12bbed3f64a57a962	MIT
+jarvis2f/telegram-files	.run/Start.run.xml	cdbface399337a1192972bc7d8e643acbab9478d	MIT
+IReaderorg/IReader	.run/Desktop.run.xml	ed39873a9f5227aa4fb759ab79dc2b0475d59593	Apache-2.0
+YiiGuxing/TranslationPlugin	.run/Build Plugin.run.xml	3b274c3b16121513a74515f4cf92b43a516bbb7b	MIT
+selenide/selenide	.run/opera.run.xml	f8ce8e79be3a77bf02f426d00daeaed41fd489d7	MIT
+pbreault/adb-idea	.run/Run.run.xml	4c81fef78b57afe136562424198aa427dd21ca81	Apache-2.0
+SimonSchubert/LinuxCommandLibrary	.run/desktop.run.xml	f1098adfc56e9933734358bdd611d12baefc67de	Apache-2.0
+DroidKaigi/conference-app-2023	.run/detekt.run.xml	c0133269e4a595e9a8043faa806b6aa30a020b7f	Apache-2.0
+uwolfer/gerrit-intellij-plugin	.run/Build.run.xml	1630e018a9512da9e36e67ce05b31495a3d5773f	Apache-2.0
+valentinilk/compose-shimmer	.run/demo.wasm.run.xml	35a9f2ce741ada0e7eb56dc523375ddb6e277a0e	Apache-2.0
+ansman/kotshi	.run/Debug ksp.run.xml	484709bd9e652d72ffa6cb3092bb78fb5c07718d	Apache-2.0
+bucket4j/bucket4j	.run/Build.run.xml	c97f32afe9b8d030b16d61e402d23b2c7ca1b67d	Apache-2.0
+primefaces/primefaces	.run/Run Showcase.run.xml	87d4897e337e1cd9f3661b4afedda416fcc8ca02	MIT
+jenkinsci/configuration-as-code-plugin	.run/start jenkins.run.xml	e7713400e01ce724d7184baa5ab7aa333dc34524	MIT
+theotherp/nzbhydra2	.run/Build all relevant.run.xml	87eb89385a8eed43d8d1deb70015ea898aff093d	GPL-3.0
+Pi4J/pi4j	.run/Run on Raspberry Pi.run.xml	2109d0bf30c760bb34d60b30fddcfdca347e0329	Apache-2.0
+bsommerfeld/pathetic	.run/Build Jar.run.xml	153fba865095ef5129131c75a6f9880772f5646e	MIT
+memiiso/debezium-server-iceberg	.run/spotless_apply.run.xml	abbc5b5506e1424ecbbb7a61634519b74412c693	Apache-2.0
+finos/legend-engine	.run/Legend IDE Light.run.xml	76623efa21664c3f2bdcf3fc9c64354e83cd39cf	Apache-2.0
+AxonIQ/AxonFramework	.run/Example SpringBoot.run.xml	03f950ace977252a73fff1a30020074b22ff2243	Apache-2.0
+FlowCI/flow-core-x	.run/Application - 1.run.xml	fc87f9e2f491f022ba447b5b282079626543a88e	Apache-2.0
+juejin-wuyang/memberclub	.run/AppStarter.run.xml	e03a6894033f138a5d1aeb2f11436524f825126d	Apache-2.0
+jdereg/json-io	.run/storage server.run.xml	a803a6dfe652bb58d866b378e845d5dd970b0597	Apache-2.0
+namastack/namastack-outbox	.run/Examples Run.run.xml	ccbd68b34c5e688cf4141a5cf4087ae972a2c9eb	Apache-2.0
+Darkside138/DiscordSoundboard	.run/BootRun Local.run.xml	850bec24b24961ecb11e943401342f14a3afd3aa	Apache-2.0
+Griefed/ServerPackCreator	.run/WebService.run.xml	11278369a2a1dbf3ca131b1417d650a86a556ea4	LGPL-2.1
+zowe/api-layer	.run/ZaasApplication.run.xml	bebd5a6a042efc95e926640739c249d749fe64d3	EPL-2.0
+fulcrologic/fulcro	.idea/runConfigurations/CLJ.xml	eeccc3632906cd9615b7266ecc2f254fe22173a0	MIT
+confluentinc/parallel-consumer	.idea/runConfigurations/All.xml	1080d2485e8a79f3383c7bda5057acd24ffd98f5	Apache-2.0
+android/platform-samples	.idea/runConfigurations/app.xml	4143874539166967201271fbf28693817dbcec89	Apache-2.0
+aaa1115910/bv	.idea/runConfigurations/app.xml	e3f65cac3e5b5537d8a6540273fbae1aea7f367b	MIT
+keymapperorg/KeyMapper	.idea/runConfigurations/app.xml	8119c587264adb031392fbd2ba1955abd6c96151	GPL-3.0
+MovingBlocks/TerasologyLauncher	.idea/runConfigurations/run.xml	968efed781257d548655f08057376875c0cccc90	Apache-2.0
+trynoice/android-app	.idea/runConfigurations/App.xml	8bdd711dcd0e150d8529d7e4f7dd6ce936d5cc66	GPL-3.0
+AchetaGames/Epic-Asset-Manager	.idea/runConfigurations/Run.xml	998f402f00fdf346293fc2e8dd0551696e4a859b	MIT

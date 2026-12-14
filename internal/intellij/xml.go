@@ -53,10 +53,13 @@ func parse(data []byte) ([]*node, error) {
 		case xml.CharData:
 			if len(bytes.TrimSpace(t)) != 0 {
 				current := stack[len(stack)-1]
-				// Only the short boolean contents of Gradle control elements
-				// are meaningful. Avoid accumulating arbitrary plugin text.
-				if len(current.text) < 6 {
-					current.text += string(bytes.TrimSpace(t))
+				// Only standalone boolean text is meaningful. Never splice
+				// fragments around comments or nested extension elements.
+				v := string(bytes.TrimSpace(t))
+				if current.text == "" && (v == "true" || v == "false") {
+					current.text = v
+				} else {
+					current.text = "other"
 				}
 			}
 		case xml.Directive:

@@ -1,4 +1,4 @@
-// Package intellij adapts the supported subset of shared Application XML.
+// Package intellij adapts shared IntelliJ run configuration XML.
 package intellij
 
 import (
@@ -22,7 +22,7 @@ func Decode(root, home, path string, data []byte) ([]model.RunSpec, *model.Diagn
 	}
 	var specs []model.RunSpec
 	for i, n := range configs {
-		a := adapter{home: home, seen: map[string]bool{}}
+		a := adapter{home: home, seen: map[string]bool{}, reported: map[[3]string]bool{}}
 		a.ProjectRoot = root
 		a.Summary = model.Summary{
 			ID: fmt.Sprintf("intellij:%s#%d", path, i), Name: n.attrs["name"],
@@ -53,11 +53,17 @@ func Decode(root, home, path string, data []byte) ([]model.RunSpec, *model.Diagn
 
 type adapter struct {
 	model.RunSpec
-	home string
-	seen map[string]bool
+	home     string
+	seen     map[string]bool
+	reported map[[3]string]bool
 }
 
 func (a *adapter) block(status, code, field, message string) {
+	key := [3]string{code, field, message}
+	if a.reported[key] {
+		return
+	}
+	a.reported[key] = true
 	d := model.Error(code, message, "")
 	d.Source = a.Source
 	d.Field = field
@@ -155,10 +161,24 @@ func (a *adapter) application(n *node, factory, mainField string) {
 	var jre string
 	var useJRE bool
 	for _, c := range n.children {
-		if c.name != "option" && !a.once(c.name) {
-			continue
+		switch c.name {
+		case "module", "envs", "method", "additionalParameters", "selectedOptions":
+			if !a.once(c.name) {
+				continue
+			}
 		}
 		switch c.name {
+		case "extension":
+			a.extension(c)
+		case "selectedOptions":
+			// IntelliJ's editor can record which optional controls are visible.
+			a.check(c, true)
+			for _, option := range c.children {
+				a.check(option, false, "name")
+				if option.name != "option" || option.attrs["name"] != "environmentVariables" {
+					a.unsupported(c.name)
+				}
+			}
 		case "additionalParameters":
 			if app.SpringBoot == nil {
 				a.unsupported(c.name)
@@ -184,11 +204,9 @@ func (a *adapter) application(n *node, factory, mainField string) {
 			if app.SpringBoot != nil && a.springOption(c, &spring) {
 				continue
 			}
-			if !c.nonempty("name") || !c.present("value") {
-				if key == "ALTERNATIVE_JRE_PATH" && !c.present("value") {
-					continue
-				}
+			if !c.nonempty("name") {
 				a.invalid("option."+key, "Specify the option name and value.")
+				continue
 			}
 			switch key {
 			case mainField:
@@ -212,8 +230,16 @@ func (a *adapter) application(n *node, factory, mainField string) {
 				jre = v
 			case "ALTERNATIVE_JRE_PATH_ENABLED":
 				useJRE = a.boolean(key, v)
+			case "USE_MODULE_PATH", "INCLUDE_PROVIDED_SCOPE":
+				if a.boolean(key, v) {
+					a.unsupported(key)
+				}
 			default:
 				a.unsupported(key)
+				continue
+			}
+			if !c.present("value") && key != "ALTERNATIVE_JRE_PATH" {
+				a.invalid("option."+key, "Specify the option value.")
 			}
 		default:
 			a.unsupported(c.name)
@@ -242,6 +268,30 @@ func (a *adapter) application(n *node, factory, mainField string) {
 	} {
 		if !a.seen[entry[0]] {
 			app.Defaulted = append(app.Defaulted, entry[1])
+		}
+	}
+}
+
+// Coverage filters apply only to the IDE's coverage runner. Validate the
+// shape narrowly so an unfamiliar extension still blocks a normal run.
+func (a *adapter) extension(n *node) {
+	if n.attrs["name"] != "coverage" {
+		a.unsupported("extension")
+		return
+	}
+	a.check(n, true, "name")
+	for _, p := range n.children {
+		a.check(p, true)
+		if p.name != "pattern" {
+			a.unsupported("extension/coverage")
+			continue
+		}
+		for _, opt := range p.children {
+			a.check(opt, false, "name", "value")
+			key := opt.attrs["name"]
+			if opt.name != "option" || !opt.present("value") || (key != "PATTERN" && key != "ENABLED") {
+				a.unsupported("extension/coverage/pattern")
+			}
 		}
 	}
 }
