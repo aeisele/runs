@@ -1,0 +1,393 @@
+# runs: Technical architecture
+
+## 1. Pipeline
+
+    Repository
+        |
+        v
+    Discovery
+        |
+        v
+    Source adapter
+        |
+        v
+    Normalized RunSpec + diagnostics
+        |
+        v
+    Static execution planner
+        |
+        v
+    Trust gate
+        |
+        v
+    Build-tool resolver
+        |
+        v
+    Concrete process plan
+        |
+        v
+    Native process executor
+
+Discovery, normalization and static planning must be
+usable without invoking any external process.
+
+The trust gate precedes all repository-code execution.
+
+## 2. Suggested repository structure
+
+    cmd/runs/main.go
+    internal/
+        cli/
+        discovery/
+        model/
+        adapters/
+            intellij/
+        arguments/
+        macros/
+        planner/
+        resolver/
+            gradle/
+            maven/
+            java/
+        process/
+        trust/
+        diagnostics/
+    testdata/
+        intellij/
+        gradle-java/
+        gradle-kotlin/
+        gradle-multimodule/
+        maven/
+    README.md
+
+Avoid empty packages and unnecessary interfaces.
+Create package boundaries as functionality is added.
+
+## 3. Normalized model
+
+Illustrative Go types:
+
+    type RunSpec struct {
+        ID             string
+        Name           string
+        Kind           RunKind
+        Source         SourceRef
+        ProjectRoot    string
+        Module         string
+        MainClass      string
+        VMArgs         []string
+        ProgramArgs    []string
+        Env            map[string]string
+        InheritEnv     bool
+        WorkingDir     string
+        JDK            JDKRequirement
+        Before         []BeforeStep
+        Build          *BuildInvocation
+        Diagnostics    []Diagnostic
+    }
+
+    type SourceRef struct {
+        Format string
+        Path   string
+        Index  int
+    }
+
+    type BuildInvocation struct {
+        Tool       string
+        ProjectDir string
+        Args       []string
+    }
+
+Use explicit presence information when absent and
+empty values have different source-format semantics.
+
+Internal model fields need not equal public JSON fields.
+Use dedicated output DTOs to enforce redaction and
+schema stability.
+
+## 4. Adapter responsibilities
+
+An adapter:
+
+- Parses source files.
+- Preserves source provenance.
+- Recognizes configuration types.
+- Normalizes known fields.
+- Records unknown execution-relevant fields.
+- Produces diagnostics.
+
+An adapter must not:
+
+- Execute commands.
+- Resolve build dependencies.
+- Choose arbitrary JDKs.
+- Perform interactive prompting.
+- Hide unsupported semantics.
+
+Use encoding/xml for IntelliJ files.
+
+Capture unknown XML options and elements so that
+execution-relevant extensions are not silently lost.
+
+Maintain a small documented allowlist of known
+non-execution metadata.
+
+Bound input sizes and reject malformed input.
+
+## 5. Discovery and identifiers
+
+Enumerate recognized directories deterministically.
+
+Use repository-relative paths with normalized slash
+separators for public IDs.
+
+Example:
+
+    intellij:.run/server.run.xml#0
+
+The final index identifies a configuration within a file.
+
+Preserve names separately.
+
+If a name matches multiple configurations, return
+all matching IDs in the diagnostic.
+
+Do not deduplicate configurations by name.
+
+## 6. Planner
+
+The planner is a pure transformation of:
+
+    RunSpec + local facts + CLI overrides
+
+into:
+
+    Plan + diagnostics
+
+Plan steps may include:
+
+- Resolve Gradle project mapping.
+- Resolve JDK.
+- Build selected source set.
+- Resolve runtime classpath.
+- Launch JVM.
+- Invoke Gradle tasks.
+- Invoke Maven goals.
+
+Static plans contain deferred steps instead of fabricated
+classpath or executable values.
+
+The resolver materializes deferred steps only after
+the trust gate succeeds.
+
+## 7. Gradle project mapping
+
+Obtain the project graph from Gradle itself.
+
+The graph should include:
+
+- Gradle project path
+- Project directory
+- Project name
+- Available JVM source sets
+
+Use verified IntelliJ module metadata when available.
+
+Support conventional root and subproject main-source-set
+naming only when mapping is unambiguous.
+
+Do not blindly strip .main or split dotted names.
+
+When several mappings are possible, require an explicit
+--module override and show the candidates.
+
+Composite builds and unusual module mappings may be
+rejected in the proof of concept.
+
+## 8. Gradle runtime resolver
+
+Recommended implementation:
+
+1. Generate a temporary Gradle init script.
+2. Register narrowly scoped probe tasks.
+3. Query the actual Gradle project graph.
+4. Resolve the requested project and main source set.
+5. If required, build the source-set outputs and runtime
+   project dependencies.
+6. Obtain sourceSets.main.runtimeClasspath.
+7. Obtain the configured Java toolchain launcher.
+8. Return structured JSON through a dedicated output file.
+9. Validate and consume the result in Go.
+10. Remove temporary files.
+
+Use a unique temporary directory and task namespace.
+
+Do not interpolate untrusted strings into Groovy code.
+Pass parameters through structured data or validated
+properties.
+
+Do not parse ordinary Gradle console output as a
+machine-readable protocol.
+
+The probe must preserve classpath order.
+
+Ensure build dependencies for project dependency
+artifacts are actually executed; merely requesting
+runtimeClasspath.files is not sufficient.
+
+Use Gradle's JavaToolchainService or other documented
+launcher API where applicable.
+
+Test against explicitly selected Gradle versions.
+Do not promise compatibility with every Gradle release.
+
+An alternative generated JavaExec task is acceptable
+if it better preserves semantics, but document any
+effect on process exit status, stdin and signals.
+
+Prefer a resolved classpath followed by direct JVM
+execution for the initial experiment.
+
+## 9. Concrete process representation
+
+    type ProcessSpec struct {
+        Executable string
+        Args       []string
+        Dir        string
+        Env        []string
+    }
+
+The actual Java invocation is conceptually:
+
+    java [vmArgs] -cp [runtimeClasspath] [mainClass]
+         [programArgs]
+
+Use filepath.ListSeparator to join classpath entries.
+
+Never add shell quoting to individual argv elements.
+
+Reject classpath entries that cannot be represented
+faithfully on the current platform.
+
+Handle long command lines explicitly. Java argument
+files can be evaluated as a later compatibility feature.
+Do not silently truncate command lines.
+
+## 10. Process execution
+
+Use os/exec for native executables.
+
+Resolve executable paths explicitly.
+
+Inherit standard streams for foreground applications.
+
+Implement cancellation and signal handling with
+platform-specific code where necessary.
+
+Document process-tree termination limitations.
+
+On Windows, .bat and .cmd wrappers require a dedicated
+command-interpreter adapter. This is an exception to
+the native argv rule.
+
+Do not use a generic concatenated shell command.
+
+Implement and test safe Windows wrapper argument
+handling. Reject arguments that cannot be passed safely.
+
+Do not claim full Windows support until actual
+Windows integration tests pass.
+
+## 11. Trust
+
+Milestone 1 uses explicit invocation-scoped --trust.
+
+This avoids the complexity of persistent trust records,
+repository identity, changed scripts and trust revocation.
+
+Passive operations must remain passive regardless of
+whether --trust is supplied.
+
+Test that a repository containing a malicious wrapper
+cannot cause execution during list/show/plan/doctor.
+
+## 12. Diagnostics
+
+    type Diagnostic struct {
+        Code     string
+        Severity string
+        Message  string
+        Source   string
+        Field    string
+        Hint     string
+    }
+
+Suggested codes:
+
+    E_CONFIG_NOT_FOUND
+    E_AMBIGUOUS_NAME
+    E_INVALID_XML
+    E_UNSUPPORTED_TYPE
+    E_UNSUPPORTED_FIELD
+    E_UNSUPPORTED_BEFORE_STEP
+    E_UNKNOWN_MACRO
+    E_INVALID_ARGUMENTS
+    E_MODULE_AMBIGUOUS
+    E_MODULE_NOT_FOUND
+    E_JDK_UNRESOLVED
+    E_TOOL_NOT_FOUND
+    E_WRAPPER_UNUSABLE
+    E_TRUST_REQUIRED
+    E_GRADLE_PROBE_FAILED
+    E_CLASSPATH_UNRESOLVED
+    E_PROCESS_START_FAILED
+    E_COMMAND_TOO_LONG
+
+Diagnostics must include actionable context without
+leaking environment values or credentials.
+
+## 13. Testing architecture
+
+Use table-driven unit tests for:
+
+- XML parsing
+- Argument tokenization
+- Macro resolution
+- Root selection
+- Stable IDs
+- Name ambiguity
+- Environment merging
+- Wrapper selection
+- Module mapping
+- Planning
+- JSON serialization
+- Redaction
+- Trust enforcement
+
+Use fake process runners for resolver unit tests.
+
+Use real Gradle and Maven fixtures for integration tests.
+
+A fake resolver cannot establish actual JVM launch
+compatibility.
+
+## 14. Distribution
+
+Produce one Go executable per OS and architecture.
+
+Initial targets:
+
+- linux/amd64
+- linux/arm64
+- darwin/amd64
+- darwin/arm64
+- windows/amd64
+
+Prefer CGO_ENABLED=0 if dependencies permit.
+
+No IDE runtime should be required.
+
+Java, Gradle and Maven remain external project tools.
+
+Cross-compilation verifies buildability, not runtime
+compatibility.

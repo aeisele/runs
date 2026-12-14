@@ -1,0 +1,212 @@
+# runs: Implementation plan
+
+## Milestone 1A: Passive discovery
+
+Tasks:
+
+1. Initialize the Go module.
+2. Create the CLI entry point and help.
+3. Implement project-root discovery.
+4. Define normalized model and diagnostics.
+5. Discover IntelliJ shared XML files.
+6. Parse Application configurations.
+7. Recognize unsupported configuration types.
+8. Implement stable IDs and exact name lookup.
+9. Implement list and show, including JSON.
+10. Add malformed XML and duplicate-name fixtures.
+
+Exit criteria:
+
+    go test ./...
+    go vet ./...
+    runs list --json
+    runs show Example --json
+
+No external process execution is permitted.
+
+## Milestone 1B: Static execution planning
+
+Tasks:
+
+1. Implement conservative argument tokenization.
+2. Implement supported static macros.
+3. Normalize environment and working directory.
+4. Parse supported before-launch operations.
+5. Identify unsupported execution-relevant fields.
+6. Detect Gradle and Maven wrappers passively.
+7. Implement plan and plan --json.
+8. Implement invocation-scoped trust enforcement.
+
+Exit criteria:
+
+- Plans accurately represent deferred resolution.
+- Unknown macros block execution.
+- Unsupported before-launch operations block execution.
+- Environment values are redacted.
+- Passive commands do not execute wrapper scripts.
+
+## Milestone 1C: First end-to-end Java application
+
+This is the highest-priority technical experiment.
+
+Tasks:
+
+1. Create a minimal real Gradle Java fixture.
+2. Include a shared IntelliJ Application configuration.
+3. Implement wrapper invocation.
+4. Implement the Gradle project graph probe.
+5. Implement unambiguous module mapping.
+6. Implement runtime classpath and launcher resolution.
+7. Execute required build dependencies.
+8. Implement native JVM process execution.
+9. Preserve arguments, cwd and environment.
+10. Propagate child exit codes.
+
+Exit criteria:
+
+    runs list
+    runs show Example
+    runs plan Example --json
+    runs run Example --trust
+
+The application must report the expected JVM property,
+program arguments, environment and working directory.
+
+A successful launch without IntelliJ is mandatory.
+
+## Milestone 1D: Kotlin and multi-module validation
+
+Tasks:
+
+1. Create a real Kotlin JVM fixture.
+2. Launch its configured generated main class.
+3. Create a Gradle multi-project fixture.
+4. Include runtime dependencies between projects.
+5. Include resources and an external dependency.
+6. Verify classpath order and artifact availability.
+7. Test a configured Gradle Java toolchain.
+8. Test ambiguous module mapping and --module.
+
+Exit criteria:
+
+- Java and Kotlin launch successfully.
+- Multi-project dependencies resolve correctly.
+- Resources are accessible at runtime.
+- Required JDK selection is honored.
+- Ambiguous mappings fail with actionable diagnostics.
+
+## Milestone 1E: Build-tool configurations
+
+Tasks:
+
+1. Parse IntelliJ Gradle configurations.
+2. Preserve supported tasks and options.
+3. Parse IntelliJ Maven configurations.
+4. Preserve supported goals and profiles.
+5. Implement wrapper-first invocation.
+6. Reject unsupported fields.
+7. Test real wrapper-backed executions.
+
+Do not implement Maven Application classpath resolution.
+
+## Milestone 1F: Portability and release
+
+Tasks:
+
+1. Implement doctor and doctor --json.
+2. Verify Linux and macOS execution.
+3. Implement Windows wrapper invocation.
+4. Test Windows paths and environment semantics.
+5. Test spaces and non-ASCII paths.
+6. Test process interruption.
+7. Test long classpaths and command-line limits.
+8. Add CI unit and integration test jobs.
+9. Cross-compile release binaries.
+10. Write README and compatibility documentation.
+
+## Required test matrix
+
+| Scenario | Expected result |
+|---|---|
+| Java single project | Launch succeeds |
+| Kotlin JVM project | Launch succeeds |
+| Gradle multi-project | Dependencies available |
+| Resources | Available on runtime classpath |
+| JVM options | Properties reach application |
+| Quoted arguments | Boundaries preserved |
+| Empty argument | Preserved |
+| Additional CLI args | Appended |
+| Environment overrides | Applied |
+| Working directory | Correct |
+| Paths with spaces | Correct |
+| Duplicate names | Ambiguity diagnostic |
+| Unknown macro | Execution blocked |
+| Unsupported before step | Execution blocked |
+| Explicitly disabled build | No unintended build |
+| Missing JDK | Actionable diagnostic |
+| Missing wrapper executable | Actionable diagnostic |
+| Missing trust | No execution |
+| Malicious wrapper in passive command | No execution |
+| Child exits 42 | runs exits 42 |
+| Invalid XML | Structured diagnostic |
+| Windows wrapper arguments | Safely preserved or rejected |
+
+## Milestone 2: VS Code interoperability
+
+Do not start until Milestone 1 is evaluated.
+
+Potential scope:
+
+- JSONC launch.json parsing.
+- Java launch configurations.
+- Static variable substitution.
+- Supported preLaunchTask operations.
+- Integration with the existing normalized model.
+
+Dynamic extension commands and debugger-specific
+semantics remain unsupported unless explicitly designed.
+
+## Later milestones
+
+- Eclipse Java .launch adapter.
+- JUnit launch support.
+- Maven Application classpath resolution.
+- DAP integration.
+- Persistent trust management.
+- Editor integrations.
+- Export to existing task runners.
+
+## Product validation
+
+The proof of concept is not successful merely because
+it launches a synthetic Hello World project.
+
+After the initial implementation:
+
+1. Collect 30-50 real shared IntelliJ configurations
+   from diverse public repositories.
+2. Classify them by type and execution semantics.
+3. Measure static discovery coverage.
+4. Measure supported configuration coverage.
+5. Measure successful execution among supported cases.
+6. Record every blocking reason.
+7. Compare with equivalent hand-written shell commands.
+8. Evaluate whether developers repeatedly use runs
+   rather than migrate configurations once.
+
+Keep the corpus reproducible and respect repository
+licenses. Do not execute untrusted repositories without
+review and explicit authorization.
+
+## Go/no-go criteria
+
+Continue if the tool can faithfully execute a useful
+subset of real repository configurations without
+requiring repository-specific patches.
+
+Reconsider the product if most configurations require
+IDE-specific project state, custom plugins or substantial
+manual overrides.
+
+The coverage thresholds are intentionally not fixed
+until an initial representative corpus is measured.
