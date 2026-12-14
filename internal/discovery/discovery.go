@@ -1,0 +1,169 @@
+// Package discovery finds shared files without running repository programs.
+package discovery
+
+import (
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+	"unicode/utf8"
+
+	"runs/internal/model"
+)
+
+var shared = []struct{ dir, suffix string }{
+	{".idea/runConfigurations", ".xml"},
+	{".run", ".run.xml"},
+}
+
+var gradleFiles = []string{"settings.gradle", "settings.gradle.kts", "build.gradle", "build.gradle.kts"}
+
+func HasGradle(root string) bool {
+	for _, name := range gradleFiles {
+		if st, err := os.Stat(filepath.Join(root, name)); err == nil && st.Mode().IsRegular() {
+			return true
+		}
+	}
+	return false
+}
+
+func markers(dir string) bool {
+	for _, loc := range shared {
+		if st, err := os.Lstat(filepath.Join(dir, loc.dir)); err == nil && (st.IsDir() || st.Mode()&os.ModeSymlink != 0) {
+			return true
+		}
+	}
+	if _, err := os.Lstat(filepath.Join(dir, ".git")); err == nil {
+		return true
+	}
+	if st, err := os.Stat(filepath.Join(dir, "pom.xml")); err == nil && st.Mode().IsRegular() {
+		return true
+	}
+	return HasGradle(dir)
+}
+
+// Root selects the nearest ancestor with any marker, unless explicitly set.
+func Root(start, override string) (string, error) {
+	if override != "" {
+		start = override
+	}
+	dir, err := filepath.Abs(start)
+	if err != nil {
+		return "", err
+	}
+	st, err := os.Stat(dir)
+	if err != nil {
+		return "", err
+	}
+	if !st.IsDir() {
+		return "", fs.ErrInvalid
+	}
+	for {
+		if override != "" || markers(dir) {
+			return dir, nil
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return "", fs.ErrNotExist
+		}
+		dir = parent
+	}
+}
+
+const maxFile = 1 << 20
+
+func read(root *os.Root, path string) ([]byte, error) {
+	st, err := root.Lstat(path)
+	if err != nil {
+		return nil, err
+	}
+	if !st.Mode().IsRegular() || st.Size() > maxFile {
+		return nil, fs.ErrInvalid
+	}
+	f, err := root.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, maxFile+1))
+	if len(data) > maxFile {
+		return nil, fs.ErrInvalid
+	}
+	return data, err
+}
+
+// Scan visits immediate children in slash-normalized path order. os.Root
+// confines directory lookup and file reads. Reject symlinked XML files even
+// within the root, since they could point at private workspace settings.
+func Scan(dir string, visit func(path string, data []byte)) []model.Diagnostic {
+	ds := []model.Diagnostic{}
+	problem := func(path string) {
+		d := model.Error("E_CONFIG_READ", "Cannot read shared configuration path.", "Check permissions and use regular files with UTF-8 names up to 1 MiB inside the root. Symlinked configurations are unsupported.")
+		d.Source = path
+		ds = append(ds, d)
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		problem(".")
+		return ds
+	}
+	defer root.Close()
+	for _, loc := range shared {
+		st, err := root.Lstat(filepath.FromSlash(loc.dir))
+		if os.IsNotExist(err) {
+			continue
+		}
+		if err != nil || !st.IsDir() {
+			problem(loc.dir)
+			continue
+		}
+		entries, err := fs.ReadDir(root.FS(), loc.dir)
+		if err != nil {
+			if !os.IsNotExist(err) {
+				problem(loc.dir)
+			}
+			continue
+		}
+		for _, entry := range entries {
+			if !strings.HasSuffix(entry.Name(), loc.suffix) {
+				continue
+			}
+			path := loc.dir + "/" + entry.Name()
+			if !utf8.ValidString(path) {
+				problem(loc.dir)
+				continue
+			}
+			data, err := read(root, filepath.FromSlash(path))
+			if err != nil {
+				problem(path)
+				continue
+			}
+			visit(path, data)
+		}
+	}
+	return ds
+}
+
+func Lookup(specs []model.RunSpec, query string) (model.RunSpec, *model.Diagnostic) {
+	var found model.RunSpec
+	var ids []string
+	for _, s := range specs {
+		if s.ID == query {
+			return s, nil
+		}
+		if s.Name == query {
+			found = s
+			ids = append(ids, s.ID)
+		}
+	}
+	if len(ids) == 1 {
+		return found, nil
+	}
+	d := model.Error("E_CONFIG_NOT_FOUND", "No configuration matches.", "Use runs list to check names and IDs.")
+	if len(ids) > 1 {
+		d = model.Error("E_AMBIGUOUS_NAME", "More than one configuration has that name.", "Select one of the matching IDs.")
+		d.Candidates = ids
+	}
+	return model.RunSpec{}, &d
+}

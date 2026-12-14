@@ -1,0 +1,15 @@
+<component name="ProjectRunConfigurationManager">
+  <configuration name="Example" type="Application" factoryName="Application">
+    <option name="MAIN_CLASS_NAME" value="example.Main"/>
+    <module name="example.main"/>
+    <option name="VM_PARAMETERS" value='-Dmode="local demo"'/>
+    <option name="PROGRAM_PARAMETERS" value='--message "hello world" "" $PROJECT_DIR$/data'/>
+    <option name="WORKING_DIRECTORY" value="$PROJECT_DIR$/work dir"/>
+    <envs>
+      <env name="APP_ENV" value="development"/>
+    </envs>
+    <method v="2">
+      <option name="Make" enabled="true"/>
+    </method>
+  </configuration>
+</component>

@@ -1,0 +1,62 @@
+import groovy.json.JsonOutput
+import groovy.json.JsonSlurper
+import org.gradle.api.plugins.JavaPluginExtension
+import org.gradle.jvm.toolchain.JavaToolchainService
+
+// Never embed a project path, module name or other user value as Groovy.
+if (gradle.parent != null) return
+def requestFile = new File(gradle.startParameter.projectProperties['runsProbeRequest'])
+def request = new JsonSlurper().parse(requestFile, 'UTF-8')
+def send = { value ->
+    new File(requestFile.parentFile, 'response.json').setText(JsonOutput.toJson(value), 'UTF-8')
+}
+
+gradle.projectsEvaluated {
+    def root = gradle.rootProject
+    if (gradle.includedBuilds || root.projectDir.canonicalFile != new File(request.root).canonicalFile) {
+        root.tasks.register(request.task) {
+            doLast { send([error: 'build']) }
+        }
+        return
+    }
+
+    if (!request.path) {
+        root.tasks.register(request.task) {
+            doLast {
+                send([projects: root.allprojects.collect { p ->
+                    def javaExt = p.extensions.findByType(JavaPluginExtension)
+                    [path: p.path, name: p.name, directory: p.projectDir.absolutePath,
+                     sourceSets: javaExt == null ? [] : javaExt.sourceSets.names]
+                }])
+            }
+        }
+        return
+    }
+
+    def project = root.project(request.path)
+    def javaExt = project.extensions.getByType(JavaPluginExtension)
+    def main = javaExt.sourceSets.getByName('main')
+    def application = project.extensions.findByName('application')
+    def modular = {
+        (application != null && application.mainModule.present) ||
+            !main.allJava.matching { include '**/module-info.java' }.empty ||
+            main.output.classesDirs.files.any { new File(it, 'module-info.class').isFile() }
+    }
+    def runtime = main.runtimeClasspath
+    def launcher = request.launcher ?
+        project.extensions.getByType(JavaToolchainService).launcherFor(javaExt.toolchain) : null
+    root.tasks.register(request.task) {
+        if (request.build && !modular()) {
+            // Include the main classes/resources AND producers of dependent artifacts.
+            dependsOn(project.tasks.named(main.classesTaskName), runtime)
+        }
+        doLast {
+            if (modular()) {
+                send([error: 'jpms'])
+            } else {
+                send([classpath: runtime.files.collect { it.absolutePath },
+                      java: launcher == null ? '' : launcher.get().executablePath.asFile.absolutePath])
+            }
+        }
+    }
+}

@@ -1,0 +1,6 @@
+<component name="ProjectRunConfigurationManager">
+  <configuration name="Duplicate" type="Application">
+    <option name="MAIN_CLASS_NAME" value="demo.Main"/>
+  </configuration>
+  <configuration name="Tests" type="JUnit"/>
+</component>
