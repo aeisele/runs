@@ -81,7 +81,7 @@ exec gradle --offline "$@"
 		}
 		return strings.ReplaceAll(stdout.String(), "\r\n", "\n")
 	}
-	got := run(0, "Example", "--", "extra arg", "", "*", "--trust")
+	got := run(0, "Example", "--", "extra arg", "", "*", "--trust", ".gitkee?", `a*\`, `a"b`)
 	want := fmt.Sprintf(`arg[0]=<--message>
 arg[1]=<hello world>
 arg[2]=<>
@@ -90,6 +90,9 @@ arg[4]=<extra arg>
 arg[5]=<>
 arg[6]=<*>
 arg[7]=<--trust>
+arg[8]=<.gitkee?>
+arg[9]=<a*\>
+arg[10]=<a"b>
 mode=local demo
 APP_ENV=development
 cwd=%s

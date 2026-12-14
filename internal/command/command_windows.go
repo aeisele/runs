@@ -28,14 +28,28 @@ func prepare(ctx context.Context, exe string, args []string, dir string) (*exec.
 		cmd.SysProcAttr = &syscall.SysProcAttr{CmdLine: line}
 		return cmd, nil
 	case ".exe", ".com":
+		cmd := exec.CommandContext(ctx, exe, args...)
+		var line strings.Builder
 		size := 0
-		for _, word := range append([]string{exe}, args...) {
-			size += len(utf16.Encode([]rune(syscall.EscapeArg(word)))) + 1
+		for i, word := range cmd.Args {
+			escaped := syscall.EscapeArg(word)
+			// java.exe expands unquoted wildcards in program arguments,
+			// even without a shell. EscapeArg quotes whitespace only.
+			if strings.ContainsAny(word, "*?") && !strings.HasPrefix(escaped, `"`) {
+				trailing := len(word) - len(strings.TrimRight(word, `\`))
+				escaped = `"` + escaped + strings.Repeat(`\`, trailing) + `"`
+			}
+			size += len(utf16.Encode([]rune(escaped))) + 1
 			if size > 32767 {
 				return nil, tooLong()
 			}
+			if i != 0 {
+				line.WriteByte(' ')
+			}
+			line.WriteString(escaped)
 		}
-		return exec.CommandContext(ctx, exe, args...), nil
+		cmd.SysProcAttr = &syscall.SysProcAttr{CmdLine: line.String()}
+		return cmd, nil
 	default:
 		d := model.Error("E_WRAPPER_UNUSABLE", "Unrecognized Windows executable format.", "Use a native executable or a .bat or .cmd wrapper.")
 		return nil, &d

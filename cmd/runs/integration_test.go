@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -132,12 +133,14 @@ func TestSpringBoot(t *testing.T) {
 func TestBuildWrappers(t *testing.T) {
 	for _, tc := range []struct {
 		name, config, marker, want string
-		bootstrap                  []string
+		bootstrap, direct          []string
 	}{
 		{"gradle-tasks", "Record", "build/observed.txt", "two words/configured",
-			[]string{"gradle", "-q", "wrapper", "--gradle-version", "9.2.1", "--no-validate-url"}},
+			[]string{"gradle", "-q", "wrapper", "--gradle-version", "9.2.1", "--no-validate-url"},
+			[]string{"gradlew", "clean", "record", "--quiet", "-Pmessage=two words"}},
 		{"maven", "Resources", "target/classes/observed.txt", "profile/two words/configured",
-			[]string{"mvn", "-B", "-q", "-N", "org.apache.maven.plugins:maven-wrapper-plugin:3.3.4:wrapper", "-Dmaven=3.10.2"}},
+			[]string{"mvn", "-B", "-q", "-N", "org.apache.maven.plugins:maven-wrapper-plugin:3.3.4:wrapper", "-Dmaven=3.10.2"},
+			[]string{"mvnw", "-Dmessage=two words", "-B", "-q", "-f", "pom.xml", "-Pdemo", "validate", "process-resources"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := integration(t, tc.name)
@@ -157,9 +160,31 @@ func TestBuildWrappers(t *testing.T) {
 			if !strings.Contains(stderr, "Using the repository wrapper") {
 				t.Fatal("did not select wrapper")
 			}
-			data, err := os.ReadFile(filepath.Join(f.root, tc.marker))
+			marker := filepath.Join(f.root, tc.marker)
+			data, err := os.ReadFile(marker)
 			if err != nil || strings.TrimSpace(string(data)) != tc.want {
 				t.Fatalf("observed %q (%v), want %q", data, err, tc.want)
+			}
+			// Compare with a separately specified wrapper command. Require
+			// it to regenerate the output, even on an incremental build.
+			if err := os.Remove(marker); err != nil {
+				t.Fatal(err)
+			}
+			wrapper := tc.direct[0]
+			if runtime.GOOS == "windows" {
+				wrapper += map[string]string{"gradlew": ".bat", "mvnw": ".cmd"}[wrapper]
+			}
+			t.Setenv("BUILD_MODE", "configured")
+			direct, d := command.New(context.Background(), filepath.Join(f.root, wrapper), tc.direct[1:], f.root)
+			if d != nil {
+				t.Fatal(d)
+			}
+			if out, err := direct.CombinedOutput(); err != nil {
+				t.Fatalf("direct wrapper invocation: %v\n%s", err, out)
+			}
+			manual, err := os.ReadFile(marker)
+			if err != nil || !bytes.Equal(manual, data) {
+				t.Fatalf("direct wrapper produced %q (%v), runs produced %q", manual, err, data)
 			}
 		})
 	}
