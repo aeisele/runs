@@ -1,0 +1,70 @@
+name: Approved Maven comparison
+on:
+  push:
+    branches: [roadmap]
+    paths: ['.github/workflows/compare.yml']
+
+permissions: {}
+
+jobs:
+  build:
+    if: github.event.before == 'b88c4af90e756822c92a1cb7095b39501dd43e5b'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version: stable
+          cache: false
+      - run: go build -trimpath -o runs ./cmd/runs
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: cli
+          path: runs
+          retention-days: 1
+
+  compare:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [direct, configured]
+    steps:
+      - if: matrix.mode == 'configured'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: cli
+      - name: Fetch and verify the reviewed revision
+        run: |
+          scratch=$(mktemp -d)
+          echo "SCRATCH=$scratch" >> "$GITHUB_ENV"
+          git init -q "$scratch/repo"
+          git -C "$scratch/repo" fetch -q --depth=1 https://github.com/bsommerfeld/pathetic.git ac1e686bd0e0976f63f044eda0a709de7ed552a6
+          git -C "$scratch/repo" checkout -q --detach FETCH_HEAD
+          test "$(git -C "$scratch/repo" rev-parse HEAD)" = ac1e686bd0e0976f63f044eda0a709de7ed552a6
+          test "$(git hash-object "$scratch/repo/.run/Build Jar.run.xml")" = 153fba865095ef5129131c75a6f9880772f5646e
+          if test -f runs; then install -m755 runs "$scratch/runs"; fi
+          sudo useradd --home-dir "$scratch" comparison
+          sudo chown -R comparison "$scratch"
+      - name: Build in disposable unprivileged account
+        env:
+          MODE: ${{ matrix.mode }}
+        run: |
+          sudo -u comparison env -i HOME="$SCRATCH" JAVA_HOME="$JAVA_HOME_21_X64" PATH="$JAVA_HOME_21_X64/bin:/usr/bin:/bin" MODE="$MODE" /bin/bash -eu <<'SCRIPT'
+          cd "$HOME/repo"
+          java -version
+          if test "$MODE" = direct; then
+            (cd engine && ../mvnw clean package)
+          else
+            "$HOME/runs" run 'Build Jar' --trust
+          fi
+          test -s engine/target/engine-5.5.2.jar
+          jar tf engine/target/engine-5.5.2.jar | LC_ALL=C sort | sha256sum
+          SCRIPT
