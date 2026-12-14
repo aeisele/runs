@@ -70,11 +70,13 @@ Common options where applicable:
 An explicit --root overrides automatic root discovery.
 
 --module is an invocation-level override for Application
-configurations. It is not persisted to the repository.
+and Spring Boot configurations. It is not persisted to
+the repository.
 
 Arguments after -- append to configured program arguments
-for Application configurations. For build-tool
-configurations, reject trailing arguments in Milestone 1.
+for Application and Spring Boot configurations. Reject
+trailing arguments for build-tool configurations in
+Milestone 1.
 
 ## 5. Command semantics
 
@@ -174,8 +176,10 @@ Supported configuration kinds:
 
 1. Application, backed by a conventional Gradle JVM
    main source set.
-2. Gradle, containing explicitly configured tasks.
-3. Maven, containing explicitly configured goals.
+2. Spring Boot, backed by a conventional Gradle JVM
+   main source set.
+3. Gradle, containing explicitly configured tasks.
+4. Maven, containing explicitly configured goals.
 
 Implement the Application vertical slice first.
 
@@ -290,7 +294,42 @@ Disabled operations must not execute.
 Do not silently ignore the distinction between an
 explicitly disabled build and a required build.
 
-## 9. Gradle-backed Application execution
+## 8.1. Spring Boot configuration
+
+Recognize shared IntelliJ configurations whose type is
+`SpringBootApplicationConfigurationType`. Report the kind
+`spring_boot` in discovery and JSON. An Application
+configuration that starts Spring Boot keeps its original
+kind and settings.
+
+Use the explicit `SPRING_BOOT_MAIN_CLASS`. Apply section 8
+to the shared module, JVM options, program arguments,
+environment, working directory, JDK and before-launch
+settings. Resolve the runtime through Gradle as described
+in section 9 and launch the JVM directly. Do not infer a
+main class or substitute a `bootRun` task.
+
+Follow the [IntelliJ Spring Boot launch settings](https://www.jetbrains.com/help/idea/run-debug-configuration-spring-boot.html)
+when translating Spring options into JVM arguments.
+
+- Pass configured `ACTIVE_PROFILES` in order as one
+  `-Dspring.profiles.active=...` JVM argument. When no
+  profiles are selected, do not add this argument.
+- Pass configuration property overrides as individual
+  `-Dkey=value` JVM arguments. Keep explicitly configured
+  program arguments and environment variables in their
+  original channels so Spring can apply its precedence rules.
+- Show the source of each generated JVM option in inspection
+  and planning. Redact sensitive values in all representations,
+  including generated arguments and diagnostics.
+
+Verify execution-relevant defaults such as provided-scope
+dependencies, launch optimization and JMX against fixtures.
+If a setting, default or conflicting override cannot be
+reproduced faithfully, block execution with a diagnostic
+that names the field and explains how to resolve it.
+
+## 9. Gradle-backed Application and Spring Boot execution
 
 Gradle is the authority for:
 
@@ -330,7 +369,8 @@ Do not infer arbitrary task or goal defaults.
 
 Unsupported IDE-specific fields block execution.
 
-Maven-backed Application classpath resolution is deferred.
+Maven-backed Application and Spring Boot classpath
+resolution is deferred.
 Maven goal configurations are in scope.
 
 ## 11. Tool resolution
@@ -351,7 +391,7 @@ Wrapper names:
 An existing but unusable wrapper must produce a
 diagnostic rather than silently selecting another version.
 
-Application Java selection:
+For Application and Spring Boot, select Java in this order.
 
 1. Explicit --java-home.
 2. Resolvable configuration-specific JDK selection.
@@ -478,6 +518,10 @@ Milestone 1 is complete when:
 - Passive commands never execute repository code.
 - A Java Gradle Application launches successfully.
 - A Kotlin Gradle Application launches successfully.
+- A real Gradle-backed Spring Boot application starts
+  from shared IntelliJ Spring Boot XML without an IDE.
+  Its Spring environment reports the expected active
+  profiles and effective property values.
 - Multi-module runtime dependencies resolve correctly.
 - Resources are present on the runtime classpath.
 - JVM arguments, program arguments, cwd and environment
@@ -498,8 +542,8 @@ Milestone 1 is complete when:
 - DAP and interactive debugging.
 - LSP integration.
 - JUnit configuration adapters.
-- Maven-backed Application classpath resolution.
-- Android, Spring Boot-specific and other plugin types.
+- Maven-backed Application and Spring Boot classpath resolution.
+- Android and other plugin types outside section 7.
 - JPMS and custom module paths.
 - Remote execution and containers.
 - Compound configurations.

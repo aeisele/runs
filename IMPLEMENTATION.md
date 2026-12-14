@@ -95,7 +95,34 @@ Exit criteria:
 - Required JDK selection is honored.
 - Ambiguous mappings fail with actionable diagnostics.
 
-## Milestone 1E: Build-tool configurations
+## Milestone 1E: IntelliJ Spring Boot configurations
+
+Support shared Spring Boot configurations through the
+Gradle-backed JVM launch path described in
+[SPEC.md, section 8.1](SPEC.md#81-spring-boot-configuration).
+
+1. Capture representative IntelliJ Spring Boot XML fixtures
+   with and without active profiles and property overrides.
+2. Recognize `SpringBootApplicationConfigurationType` as
+   `spring_boot`. Preserve `SPRING_BOOT_MAIN_CLASS` and the
+   shared Application settings through list, show, plan and run.
+3. Translate profiles and property overrides to JVM arguments.
+   Test ordering, empty values, conflicts and redaction in
+   human-readable and JSON output.
+4. Verify IntelliJ defaults for provided dependencies, launch
+   optimization and JMX. Block unsupported semantics with
+   actionable diagnostics before launching the application.
+5. Launch a real Gradle Spring Boot fixture with --trust.
+   Verify the active profiles and effective properties through
+   Spring's Environment, including a profile-specific resource.
+   Keep network-dependent tests opt-in.
+
+The milestone is complete when the fixture starts without
+IntelliJ, observes the expected settings and exits with the
+expected status. Passive commands, untrusted runs and runs
+with static blockers must leave the recording wrapper untouched.
+
+## Milestone 1F: Build-tool configurations
 
 Tasks:
 
@@ -107,9 +134,10 @@ Tasks:
 6. Reject unsupported fields.
 7. Test real wrapper-backed executions.
 
-Do not implement Maven Application classpath resolution.
+Maven-backed Application and Spring Boot classpath
+resolution remain deferred.
 
-## Milestone 1F: Portability and release
+## Milestone 1G: Portability and release
 
 Tasks:
 
@@ -131,6 +159,11 @@ Tasks:
 | Java single project | Launch succeeds |
 | Kotlin JVM project | Launch succeeds |
 | Gradle multi-project | Dependencies available |
+| IntelliJ Spring Boot configuration | Configured main class starts a real Spring application |
+| Multiple active profiles | Spring observes the requested order and profile-specific properties |
+| No profiles selected | No generated profile override |
+| Spring property overrides | Effective values match and sensitive values stay redacted in CLI output |
+| Unsupported Spring Boot setting or ambiguous precedence | Actionable diagnostic blocks launch |
 | Resources | Available on runtime classpath |
 | JVM options | Properties reach application |
 | Quoted arguments | Boundaries preserved |
@@ -170,11 +203,34 @@ semantics remain unsupported unless explicitly designed.
 
 - Eclipse Java .launch adapter.
 - JUnit launch support.
-- Maven Application classpath resolution.
+- Maven-backed Application and Spring Boot classpath resolution.
 - DAP integration.
 - Persistent trust management.
 - Editor integrations.
 - Export to existing task runners.
+- Command completion for Bash and Zsh.
+- Interactive text menu for running or debugging configurations.
+
+### Bash and Zsh completion
+
+Complete subcommands, applicable flags, and configuration
+names or stable IDs from passive discovery. Respect --root,
+handle spaces and shell metacharacters, and distinguish
+duplicate names. Test completion in both shells without
+executing repository code.
+
+### Interactive run and debug menu
+
+After shell completion and debugger support, offer a
+keyboard-driven text menu when a user invokes runs at a
+terminal without selecting a configuration. Allow filtering
+by name, show the kind, source and compatibility of each
+entry, and offer Run or Debug for eligible configurations.
+Explain unavailable actions and allow cancellation without
+side effects. Preserve the explicit trust requirement.
+
+Keep explicit commands, JSON output, shell completion and
+noninteractive invocations free of menus and prompts.
 
 ## Product validation
 
@@ -184,7 +240,8 @@ it launches a synthetic Hello World project.
 After the initial implementation:
 
 1. Collect 30-50 real shared IntelliJ configurations
-   from diverse public repositories.
+   from diverse public repositories, including Spring Boot
+   configurations.
 2. Classify them by type and execution semantics.
 3. Measure static discovery coverage.
 4. Measure supported configuration coverage.
