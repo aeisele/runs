@@ -2,10 +2,12 @@
 package planner
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"slices"
 
+	"runs/internal/command"
 	"runs/internal/model"
 )
 
@@ -83,6 +85,11 @@ func New(spec model.RunSpec, tools Tools, overrides Overrides) Plan {
 		}
 		p.Wrapper = t.Wrapper != ""
 		p.Invocation = &Invocation{Executable: path, Args: b.Args(), WorkingDir: b.WorkingDir, Env: b.Env, InheritEnv: b.InheritEnv}
+		if !p.Blocked {
+			if _, d := command.New(context.Background(), path, p.Invocation.Args, b.WorkingDir); d != nil {
+				fail(4, *d)
+			}
+		}
 		p.Steps = []Step{{Kind: "invoke_" + b.Tool, Invocation: p.Invocation}}
 		return p
 	}
@@ -111,6 +118,11 @@ func New(spec model.RunSpec, tools Tools, overrides Overrides) Plan {
 		fail(5, model.Error("E_GRADLE_PROJECT", "No Gradle build or settings file at the project root.", "Set --root to a Gradle build containing the shared configurations."))
 	}
 	p.Gradle = path
+	if !p.Blocked {
+		if _, d := command.New(context.Background(), path, nil, p.Root); d != nil {
+			fail(4, *d)
+		}
+	}
 	p.App = &app
 	runtimeStep := "resolve_runtime"
 	if app.Build {

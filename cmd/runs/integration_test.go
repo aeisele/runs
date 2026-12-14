@@ -2,12 +2,15 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"runs/internal/command"
 )
 
 // These test projects resolve pinned plugins and artifacts. Integration runs
@@ -138,8 +141,14 @@ func TestBuildWrappers(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := integration(t, tc.name)
-			cmd := exec.Command(tc.bootstrap[0], tc.bootstrap[1:]...)
-			cmd.Dir = f.root
+			exe, err := exec.LookPath(tc.bootstrap[0])
+			if err != nil {
+				t.Fatal(err)
+			}
+			cmd, d := command.New(context.Background(), exe, tc.bootstrap[1:], f.root)
+			if d != nil {
+				t.Fatal(d)
+			}
 			if data, err := cmd.CombinedOutput(); err != nil {
 				t.Fatalf("generate wrapper: %v\n%s", err, data)
 			}

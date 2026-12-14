@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+mkdir -p dist
+stage=$(mktemp -d)
+trap 'rm -rf "$stage"' EXIT
+exports=()
+for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64
+do
+    os=${target%/*}
+    arch=${target#*/}
+    base="runs-$os-$arch"
+    binary=runs
+    if [[ $os == windows ]]; then binary=runs.exe; fi
+    CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" go build -trimpath -o "$stage/$binary" ./cmd/runs
+    if [[ $os == windows ]]; then
+        zip -qj "$stage/$base.zip" "$stage/$binary"
+        archive="$base.zip"
+    else
+        archive="$base.tar.gz"
+        tar -C "$stage" -czf "$stage/$archive" "$binary"
+    fi
+    mv "$stage/$archive" "dist/$archive"
+    exports+=("$archive")
+done
+(cd dist && sha256sum "${exports[@]}" > SHA256SUMS && sha256sum -c SHA256SUMS)

@@ -18,14 +18,11 @@ func TestGradleLaunch(t *testing.T) {
 	if os.Getenv("RUNS_GRADLE_TEST") != "1" {
 		t.Skip("set RUNS_GRADLE_TEST=1 for the offline Gradle integration test")
 	}
-	if runtime.GOOS == "windows" {
-		t.Skip("batch wrapper support is deferred")
-	}
 	tmp, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	binary := filepath.Join(tmp, "runs")
+	binary := filepath.Join(tmp, "runs.exe")
 	if out, err := exec.Command("go", "build", "-o", binary, ".").CombinedOutput(); err != nil {
 		t.Fatalf("build CLI: %v\n%s", err, out)
 	}
@@ -54,11 +51,15 @@ func TestGradleLaunch(t *testing.T) {
 	for _, name := range []string{"build.gradle", "settings.gradle"} {
 		write(name, read(name))
 	}
-	write("gradlew", `#!/bin/sh
+	if runtime.GOOS == "windows" {
+		write("gradlew.bat", "@echo off\r\necho invoked>>wrapper.log\r\ngradle.bat --offline %*\r\n")
+	} else {
+		write("gradlew", `#!/bin/sh
 echo invoked >> wrapper.log
 echo "ordinary Gradle console output"
 exec gradle --offline "$@"
 `)
+	}
 	t.Setenv("APP_ENV", "parent")
 	t.Setenv("TMPDIR", filepath.Join(project, "work dir"))
 	run := func(code int, name string, args ...string) string {
@@ -78,7 +79,7 @@ exec gradle --offline "$@"
 		if code == 4 && !strings.Contains(stderr.String(), "E_UNSUPPORTED_MODULE_PATH") {
 			t.Fatal(stderr.String())
 		}
-		return stdout.String()
+		return strings.ReplaceAll(stdout.String(), "\r\n", "\n")
 	}
 	got := run(0, "Example", "--", "extra arg", "", "*", "--trust")
 	want := fmt.Sprintf(`arg[0]=<--message>
@@ -91,25 +92,29 @@ arg[6]=<*>
 arg[7]=<--trust>
 mode=local demo
 APP_ENV=development
-cwd=%s/work dir
+cwd=%s
 resource=from the runtime classpath
-`, project, project)
+`, project, filepath.Join(project, "work dir"))
 	if got != want {
 		t.Fatalf("expected\n%s\ngot\n%s", want, got)
 	}
-	if data, err := os.ReadFile(filepath.Join(project, "wrapper.log")); err != nil || string(data) != "invoked\ninvoked\n" {
+	if data, err := os.ReadFile(filepath.Join(project, "wrapper.log")); err != nil || strings.ReplaceAll(string(data), "\r\n", "\n") != "invoked\ninvoked\n" {
 		t.Fatalf("wrapper did not handle both probes: %q, %v", data, err)
 	}
 	// Record only the application launch. The Gradle process should continue
 	// using its own Java selection, regardless of --java-home.
-	home := filepath.Join(project, "jdk override")
-	if err := os.MkdirAll(filepath.Join(home, "bin"), 0755); err != nil {
-		t.Fatal(err)
-	}
-	write("jdk override/bin/java", "#!/bin/sh\necho launched >> launcher.log\nexec java \"$@\"\n")
-	run(42, "Exit42", "--module", ":", "--java-home", home)
-	if data, err := os.ReadFile(filepath.Join(project, "launcher.log")); err != nil || string(data) != "launched\n" {
-		t.Fatalf("launcher override: %q, %v", data, err)
+	if runtime.GOOS == "windows" {
+		run(42, "Exit42", "--module", ":", "--java-home", os.Getenv("JAVA_HOME"))
+	} else {
+		home := filepath.Join(project, "jdk override")
+		if err := os.MkdirAll(filepath.Join(home, "bin"), 0755); err != nil {
+			t.Fatal(err)
+		}
+		write("jdk override/bin/java", "#!/bin/sh\necho launched >> launcher.log\nexec java \"$@\"\n")
+		run(42, "Exit42", "--module", ":", "--java-home", home)
+		if data, err := os.ReadFile(filepath.Join(project, "launcher.log")); err != nil || string(data) != "launched\n" {
+			t.Fatalf("launcher override: %q, %v", data, err)
+		}
 	}
 	// Disabled Make must use the existing outputs. Requesting classes again
 	// would now fail even on an otherwise up-to-date build.

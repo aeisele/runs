@@ -5,7 +5,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"strings"
 
 	"runs/internal/discovery"
 	"runs/internal/model"
@@ -90,10 +89,6 @@ func (t Tool) selectTool(name string) (string, *model.Diagnostic) {
 	}
 	if path == "" {
 		d := model.Error("E_TOOL_NOT_FOUND", name+" is unavailable.", "Provide a repository wrapper or put the build tool on PATH.")
-		return "", &d
-	}
-	if runtime.GOOS == "windows" && !strings.EqualFold(filepath.Ext(path), ".exe") {
-		d := model.Error("E_WRAPPER_UNUSABLE", "Windows script launch is unsupported in this version.", "Use a native Gradle executable or a POSIX host.")
 		return "", &d
 	}
 	return path, nil

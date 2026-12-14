@@ -1,0 +1,19 @@
+//go:build !windows
+
+package command
+
+import (
+	"context"
+	"os"
+	"os/exec"
+
+	"runs/internal/model"
+)
+
+func prepare(ctx context.Context, exe string, args []string, _ string) (*exec.Cmd, *model.Diagnostic) {
+	cmd := exec.CommandContext(ctx, exe, args...)
+	// Forward a direct interrupt to the foreground child. WaitDelay
+	// limits how long an unresponsive process can hold up cancellation.
+	cmd.Cancel = func() error { return cmd.Process.Signal(os.Interrupt) }
+	return cmd, nil
+}

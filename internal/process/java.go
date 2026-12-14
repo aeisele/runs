@@ -12,6 +12,7 @@ import (
 	"strings"
 	"syscall"
 
+	"runs/internal/command"
 	"runs/internal/gradle"
 	"runs/internal/model"
 	"runs/internal/planner"
@@ -53,8 +54,10 @@ func Launch(ctx context.Context, rt gradle.Runtime, app model.Application, stdin
 }
 
 func Run(ctx context.Context, invocation planner.Invocation, stdin io.Reader, stdout, stderr io.Writer) (int, *model.Diagnostic) {
-	cmd := exec.CommandContext(ctx, invocation.Executable, invocation.Args...)
-	cmd.Dir = invocation.WorkingDir
+	cmd, problem := command.New(ctx, invocation.Executable, invocation.Args, invocation.WorkingDir)
+	if problem != nil {
+		return 1, problem
+	}
 	var parent []string
 	if invocation.InheritEnv {
 		parent = cmd.Environ()

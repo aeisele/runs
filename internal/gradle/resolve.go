@@ -7,10 +7,10 @@ import (
 	"encoding/json"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 
+	"runs/internal/command"
 	"runs/internal/model"
 	"runs/internal/planner"
 )
@@ -67,11 +67,13 @@ func Resolve(ctx context.Context, p planner.Plan, log io.Writer) (Runtime, *mode
 		if err != nil || os.WriteFile(input, data, 0600) != nil {
 			return response{}, probeFailure()
 		}
-		cmd := exec.CommandContext(ctx, p.Gradle,
+		cmd, diagnostic := command.New(ctx, p.Gradle, []string{
 			"--quiet", "--console=plain", "--no-configuration-cache", "--no-configure-on-demand",
 			"-Dorg.gradle.java.installations.auto-download=false", "--init-script", init,
-			"-PrunsProbeRequest="+input, ":"+req.Task)
-		cmd.Dir = p.Root
+			"-PrunsProbeRequest=" + input, ":" + req.Task}, p.Root)
+		if diagnostic != nil {
+			return response{}, diagnostic
+		}
 		cmd.Stdout = log
 		cmd.Stderr = log
 		if err := cmd.Run(); err != nil {
