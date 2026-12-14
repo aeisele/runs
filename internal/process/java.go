@@ -14,6 +14,7 @@ import (
 
 	"runs/internal/gradle"
 	"runs/internal/model"
+	"runs/internal/planner"
 )
 
 func environment(parent []string, overrides model.Environment, windows bool) []string {
@@ -48,13 +49,17 @@ func environment(parent []string, overrides model.Environment, windows bool) []s
 func Launch(ctx context.Context, rt gradle.Runtime, app model.Application, stdin io.Reader, stdout, stderr io.Writer) (int, *model.Diagnostic) {
 	args := append(slices.Clone(app.VMArgs), "-cp", rt.Classpath, app.MainClass)
 	args = append(args, app.ProgramArgs...)
-	cmd := exec.CommandContext(ctx, rt.Java, args...)
-	cmd.Dir = app.WorkingDir
+	return Run(ctx, planner.Invocation{Executable: rt.Java, Args: args, WorkingDir: app.WorkingDir, Env: app.Env, InheritEnv: app.InheritEnv}, stdin, stdout, stderr)
+}
+
+func Run(ctx context.Context, invocation planner.Invocation, stdin io.Reader, stdout, stderr io.Writer) (int, *model.Diagnostic) {
+	cmd := exec.CommandContext(ctx, invocation.Executable, invocation.Args...)
+	cmd.Dir = invocation.WorkingDir
 	var parent []string
-	if app.InheritEnv {
+	if invocation.InheritEnv {
 		parent = cmd.Environ()
 	}
-	cmd.Env = environment(parent, app.Env, runtime.GOOS == "windows")
+	cmd.Env = environment(parent, invocation.Env, runtime.GOOS == "windows")
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = stdin, stdout, stderr
 	err := cmd.Run()
 	if err == nil {
@@ -64,12 +69,12 @@ func Launch(ctx context.Context, rt gradle.Runtime, app model.Application, stdin
 	if errors.As(err, &exit) && exit.ExitCode() >= 0 {
 		return exit.ExitCode(), nil
 	}
-	d := model.Error("E_PROCESS_START_FAILED", "Could not launch Java.", "Check the working directory, Java executable and operating system limits.")
+	d := model.Error("E_PROCESS_START_FAILED", "Could not start the process.", "Check the working directory, executable and operating system limits.")
 	if errors.Is(err, syscall.E2BIG) {
-		d = model.Error("E_COMMAND_TOO_LONG", "The JVM command or environment exceeds the OS limit.", "Shorten the classpath or arguments.")
+		d = model.Error("E_COMMAND_TOO_LONG", "The command or environment exceeds the OS limit.", "Shorten the classpath or arguments.")
 	}
 	if exit != nil {
-		d = model.Error("E_INTERRUPTED", "Java terminated without an exit code.", "Check for a process signal.")
+		d = model.Error("E_INTERRUPTED", "The process terminated without an exit code.", "Check for a process signal.")
 	}
 	return 1, &d
 }

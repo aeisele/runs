@@ -1,4 +1,7 @@
 /runs
 /runs.exe
-/testdata/gradle-java/.gradle/
-/testdata/gradle-java/build/
+/testdata/**/.gradle/
+/testdata/**/build/
+/testdata/**/.kotlin/
+/testdata/**/target/
+/dist/

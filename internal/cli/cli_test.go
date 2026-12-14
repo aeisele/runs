@@ -138,6 +138,29 @@ func TestPassiveCommandsAndTrust(t *testing.T) {
 			t.Fatal("environment exposed in diagnostic")
 		}
 	}
+	const spring = `<configuration name="Demo" type="SpringBootApplicationConfigurationType">
+        <option name="SPRING_BOOT_MAIN_CLASS" value="demo.Main"/>
+        <additionalParameters><param>
+            <option name="enabled" value="true"/>
+            <option name="name" value="db.password"/>
+            <option name="value" value="private-value"/>
+        </param></additionalParameters>
+        </configuration>`
+	write(file, spring)
+	for _, args := range [][]string{{"list"}, {"doctor"}, {"show", "Demo"}, {"plan", "Demo"}} {
+		args = append(args, "--root", root)
+		out, stderr := invoke(t, 0, args...)
+		doc := jsonCommand(t, 0, args...)
+		if strings.Contains(out+stderr+doc, "private-value") {
+			t.Fatal("exposed Spring override")
+		}
+		if args[0] == "plan" && (!strings.Contains(doc, "redacted") || !strings.Contains(doc, "additionalParameters") || !strings.Contains(out, "additionalParameters")) {
+			t.Fatal(doc)
+		}
+	}
+	invoke(t, 6, run...)
+	write(file, strings.Replace(spring, "</configuration>", `<option name="VM_PARAMETERS" value="-Ddb.password=private-value"/></configuration>`, 1))
+	invoke(t, 4, append(run, "--trust")...)
 	if _, err := os.Stat(marker); !os.IsNotExist(err) {
 		t.Fatal("passive, blocked or untrusted invocation executed a tool")
 	}

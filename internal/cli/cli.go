@@ -113,6 +113,9 @@ func Main(ctx context.Context, args []string, stdin io.Reader, out, stderr io.Wr
 		}
 		fmt.Fprintf(out, "%s  %s  %s  %s\n", spec.Name, spec.ID, spec.Type, spec.Status)
 		application(out, spec.Application)
+		if b := spec.Build; b != nil {
+			fmt.Fprintf(out, "  %s %q\n  Directory %s\n  Environment names %q  inherit=%t\n", b.Tool, b.Args().Redacted(), b.WorkingDir, slices.Sorted(maps.Keys(b.Env)), b.InheritEnv)
+		}
 		diagnostics(stderr, spec.Diagnostics)
 		return 0
 	}
@@ -127,22 +130,43 @@ func Main(ctx context.Context, args []string, stdin io.Reader, out, stderr io.Wr
 		for _, step := range plan.Steps {
 			fmt.Fprintln(out, step.Kind, step.Gradle, step.ProjectPath)
 			application(out, step.Application)
+			if b := step.Invocation; b != nil {
+				fmt.Fprintf(out, "  %q %q\n  Directory %s\n  Environment names %q  inherit=%t\n", b.Executable, b.Args.Redacted(), b.WorkingDir, slices.Sorted(maps.Keys(b.Env)), b.InheritEnv)
+			}
 		}
 		diagnostics(stderr, plan.Diagnostics)
 		return plan.ExitCode
 	}
 	// All process creation, including the project graph query, is below this gate.
+	if plan.ExitCode == 2 {
+		return fail(2, plan.Diagnostics...)
+	}
 	if o.command != "run" || !o.trust {
 		return fail(6, model.Error("E_TRUST_REQUIRED", "Running a configuration can execute arbitrary repository code.", "Review the repository and pass --trust for this invocation."))
 	}
 	if plan.Blocked {
 		return fail(plan.ExitCode, plan.Diagnostics...)
 	}
+	if plan.Wrapper {
+		fmt.Fprintln(stderr, "Using the repository wrapper. It may download its declared build tool distribution.")
+	}
+	if plan.Invocation != nil {
+		code, d := process.Run(ctx, *plan.Invocation, stdin, out, stderr)
+		if d != nil {
+			return fail(code, *d)
+		}
+		return code
+	}
 	if slices.Contains(plan.App.Defaulted, "buildBeforeLaunch") {
 		fmt.Fprintln(stderr, "No before-launch list specified. Using the standard Application Make default. Private IDE templates are unavailable.")
 	}
-	if tools.Gradle.Wrapper != "" {
-		fmt.Fprintln(stderr, "Using the repository wrapper. It may download its declared Gradle distribution.")
+	if boot := plan.App.SpringBoot; boot != nil {
+		if boot.Optimize {
+			fmt.Fprintln(stderr, "Spring Boot launch optimization sets -noverify and -XX:TieredStopAtLevel=1.")
+		}
+		if boot.JMX {
+			fmt.Fprintln(stderr, "Spring Boot enables the local JMX agent and exposes management endpoints to it.")
+		}
 	}
 	rt, d := gradle.Resolve(ctx, plan, stderr)
 	if d != nil {
@@ -183,6 +207,12 @@ func application(w io.Writer, app *model.Application) {
 	fmt.Fprintf(w, "  VM %q\n  Arguments %q\n  Directory %s\n", app.VMArgs.Redacted(), app.ProgramArgs.Redacted(), app.WorkingDir)
 	fmt.Fprintf(w, "  Environment names %q  inherit=%t\n", slices.Sorted(maps.Keys(app.Env)), app.InheritEnv)
 	fmt.Fprintf(w, "  Defaults %s\n", strings.Join(app.Defaulted, ", "))
+	if boot := app.SpringBoot; boot != nil {
+		fmt.Fprintf(w, "  Spring Boot  include provided=%t  JMX=%t  optimize=%t\n", boot.IncludeProvided, boot.JMX, boot.Optimize)
+		for _, src := range boot.Generated {
+			fmt.Fprintf(w, "    VM[%d] from %s\n", src.Index, src.Field)
+		}
+	}
 }
 
 func (r inventory) print(out, stderr io.Writer) {

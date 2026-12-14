@@ -79,17 +79,17 @@ func javaBin(home string) string {
 	return filepath.Join(home, "bin", name)
 }
 
-func (t Tool) selectGradle() (string, *model.Diagnostic) {
+func (t Tool) selectTool(name string) (string, *model.Diagnostic) {
 	path := t.Wrapper
 	if path != "" && !t.WrapperUsable {
-		d := model.Error("E_WRAPPER_UNUSABLE", "The repository Gradle wrapper cannot be executed.", "Check the wrapper file and its execute permission. No fallback was selected.")
+		d := model.Error("E_WRAPPER_UNUSABLE", "The repository "+name+" wrapper cannot be executed.", "Check the wrapper file and its execute permission. No fallback was selected.")
 		return "", &d
 	}
 	if path == "" {
 		path = t.Installed
 	}
 	if path == "" {
-		d := model.Error("E_TOOL_NOT_FOUND", "Gradle is unavailable.", "Provide a Gradle wrapper or put Gradle on PATH.")
+		d := model.Error("E_TOOL_NOT_FOUND", name+" is unavailable.", "Provide a repository wrapper or put the build tool on PATH.")
 		return "", &d
 	}
 	if runtime.GOOS == "windows" && !strings.EqualFold(filepath.Ext(path), ".exe") {
@@ -97,4 +97,34 @@ func (t Tool) selectGradle() (string, *model.Diagnostic) {
 		return "", &d
 	}
 	return path, nil
+}
+
+// A build may target a nested project with its own wrapper. Stop at
+// the selected root, including when a nearer wrapper is unusable.
+func (tools Tools) forBuild(root, dir, tool string) Tool {
+	t, wrapper := tools.Gradle, "gradlew"
+	if tool == "maven" {
+		t, wrapper = tools.Maven, "mvnw"
+	}
+	if runtime.GOOS == "windows" {
+		if tool == "maven" {
+			wrapper += ".cmd"
+		} else {
+			wrapper += ".bat"
+		}
+	}
+	rel, err := filepath.Rel(root, dir)
+	if err != nil || !filepath.IsLocal(rel) {
+		return t
+	}
+	for rel != "." {
+		path := filepath.Join(root, rel, wrapper)
+		if _, err := os.Lstat(path); !os.IsNotExist(err) {
+			t.Wrapper = path
+			t.WrapperUsable = Executable(path)
+			break
+		}
+		rel = filepath.Dir(rel)
+	}
+	return t
 }

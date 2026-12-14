@@ -1,0 +1,8 @@
+<component name="ProjectRunConfigurationManager">
+  <configuration name="Greeting" type="Application" factoryName="Application">
+    <module name="greeting.main"/>
+    <option name="MAIN_CLASS_NAME" value="demo.EntryPoint"/>
+    <option name="PROGRAM_PARAMETERS" value='"hello world"'/>
+    <method v="2"><option name="Make" enabled="true"/></method>
+  </configuration>
+</component>

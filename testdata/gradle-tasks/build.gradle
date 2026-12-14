@@ -1,0 +1,12 @@
+plugins { id 'base' }
+
+def message = providers.gradleProperty('message')
+def mode = providers.environmentVariable('BUILD_MODE')
+def destination = layout.buildDirectory.file('observed.txt')
+tasks.register('record') {
+    doLast {
+        def file = destination.get().asFile
+        file.parentFile.mkdirs()
+        file.text = message.get() + '/' + mode.get()
+    }
+}

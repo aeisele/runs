@@ -14,7 +14,7 @@ type node struct {
 	name     string
 	attrs    map[string]string
 	children []*node
-	hasText  bool
+	text     string
 }
 
 var invalidXML = errors.New("invalid or unsupported shared XML structure")
@@ -52,7 +52,12 @@ func parse(data []byte) ([]*node, error) {
 			stack = stack[:len(stack)-1]
 		case xml.CharData:
 			if len(bytes.TrimSpace(t)) != 0 {
-				stack[len(stack)-1].hasText = true
+				current := stack[len(stack)-1]
+				// Only the short boolean contents of Gradle control elements
+				// are meaningful. Avoid accumulating arbitrary plugin text.
+				if len(current.text) < 6 {
+					current.text += string(bytes.TrimSpace(t))
+				}
 			}
 		case xml.Directive:
 			return nil, invalidXML
@@ -62,14 +67,14 @@ func parse(data []byte) ([]*node, error) {
 			}
 		}
 	}
-	if document.hasText || len(document.children) != 1 {
+	if document.text != "" || len(document.children) != 1 {
 		return nil, invalidXML
 	}
 	root := document.children[0]
 	if root.name == "configuration" {
 		return document.children, nil
 	}
-	if root.name != "component" || root.hasText || len(root.children) == 0 || len(root.attrs) > 1 {
+	if root.name != "component" || root.text != "" || len(root.children) == 0 || len(root.attrs) > 1 {
 		return nil, invalidXML
 	}
 	for k, v := range root.attrs {

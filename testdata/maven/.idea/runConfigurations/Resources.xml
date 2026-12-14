@@ -1,0 +1,27 @@
+<component name="ProjectRunConfigurationManager">
+  <configuration name="Resources" type="MavenRunConfiguration" factoryName="Maven">
+    <MavenSettings>
+      <option name="myGeneralSettings"/>
+      <option name="myRunnerSettings">
+        <MavenRunnerSettings>
+          <option name="environmentProperties"><map><entry key="BUILD_MODE" value="configured"/></map></option>
+          <option name="mavenProperties"><map><entry key="message" value="two words"/></map></option>
+          <option name="passParentEnv" value="true"/>
+        </MavenRunnerSettings>
+      </option>
+      <option name="myRunnerParameters">
+        <MavenRunnerParameters>
+          <option name="cmdOptions" value="-B -q"/>
+          <option name="profiles"><set/></option>
+          <option name="goals"><list><option value="validate"/><option value="process-resources"/></list></option>
+          <option name="pomFileName" value="pom.xml"/>
+          <option name="profilesMap"><map><entry key="demo" value="true"/></map></option>
+          <option name="projectsCmdOptionValues"><list/></option>
+          <option name="resolveToWorkspace" value="false"/>
+          <option name="workingDirPath" value="$PROJECT_DIR$"/>
+        </MavenRunnerParameters>
+      </option>
+    </MavenSettings>
+    <method v="2"/>
+  </configuration>
+</component>

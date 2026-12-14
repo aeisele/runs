@@ -1,0 +1,1 @@
+${selected}/${message}/${env.BUILD_MODE}

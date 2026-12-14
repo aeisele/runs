@@ -1,0 +1,8 @@
+<component name="ProjectRunConfigurationManager">
+  <configuration name="Defaults" type="SpringBootApplicationConfigurationType" factoryName="Spring Boot">
+    <option name="ACTIVE_PROFILES"/>
+    <module name="profiles.main"/>
+    <option name="SPRING_BOOT_MAIN_CLASS" value="demo.Boot"/>
+    <method v="2"><option name="Make" enabled="true"/></method>
+  </configuration>
+</component>

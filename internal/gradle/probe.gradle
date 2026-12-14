@@ -36,6 +36,17 @@ gradle.projectsEvaluated {
     def project = root.project(request.path)
     def javaExt = project.extensions.getByType(JavaPluginExtension)
     def main = javaExt.sourceSets.getByName('main')
+    // Gradle compile-only and WAR provided dependencies cannot in general
+    // be merged into runtimeClasspath in IntelliJ order.
+    if (request.includeProvided && [main.compileOnlyConfigurationName, 'providedCompile', 'providedRuntime'].any {
+        def configuration = project.configurations.findByName(it)
+        configuration != null && !configuration.allDependencies.empty
+    }) {
+        root.tasks.register(request.task) {
+            doLast { send([error: 'provided']) }
+        }
+        return
+    }
     def application = project.extensions.findByName('application')
     def modular = {
         (application != null && application.mainModule.present) ||

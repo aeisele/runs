@@ -19,11 +19,12 @@ import (
 var script []byte
 
 type request struct {
-	Root     string `json:"root"`
-	Task     string `json:"task"`
-	Path     string `json:"path"`
-	Build    bool   `json:"build"`
-	Launcher bool   `json:"launcher"`
+	Root            string `json:"root"`
+	Task            string `json:"task"`
+	Path            string `json:"path"`
+	Build           bool   `json:"build"`
+	Launcher        bool   `json:"launcher"`
+	IncludeProvided bool   `json:"includeProvided"`
 }
 
 type response struct {
@@ -58,6 +59,7 @@ func Resolve(ctx context.Context, p planner.Plan, log io.Writer) (Runtime, *mode
 		return Runtime{}, probeFailure()
 	}
 	req := request{Root: p.Root, Task: filepath.Base(dir), Build: p.App.Build, Launcher: p.Java == ""}
+	req.IncludeProvided = p.App.SpringBoot != nil && p.App.SpringBoot.IncludeProvided
 
 	probe := func() (response, *model.Diagnostic) {
 		input := filepath.Join(dir, "request.json")
@@ -88,6 +90,10 @@ func Resolve(ctx context.Context, p planner.Plan, log io.Writer) (Runtime, *mode
 			return response{}, &d
 		case "jpms":
 			d := model.Error("E_UNSUPPORTED_MODULE_PATH", "JPMS launches are unsupported.", "Select a non-modular JVM main source set.")
+			return response{}, &d
+		case "provided":
+			d := model.Error("E_UNSUPPORTED_PROVIDED_SCOPE", "Spring Boot requests provided dependencies beyond the verified runtime classpath.", "Disable INCLUDE_PROVIDED_SCOPE or make the required dependencies part of Gradle's main runtime.")
+			d.Field = "INCLUDE_PROVIDED_SCOPE"
 			return response{}, &d
 		default:
 			return response{}, probeFailure()

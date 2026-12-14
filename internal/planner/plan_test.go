@@ -20,7 +20,7 @@ func TestWrapperPrecedence(t *testing.T) {
 	t.Setenv("PATH", bin)
 	test := func(want, code string) {
 		t.Helper()
-		got, d := Inspect(root).Gradle.selectGradle()
+		got, d := Inspect(root).Gradle.selectTool("Gradle")
 		if got != want || (d == nil) != (code == "") || d != nil && d.Code != code {
 			t.Fatalf("got %q %+v, want %q %q", got, d, want, code)
 		}

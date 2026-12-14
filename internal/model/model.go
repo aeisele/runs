@@ -9,6 +9,7 @@ import (
 )
 
 const (
+	Supported   = "supported"
 	Deferred    = "needs_resolution"
 	Unsupported = "unsupported"
 	Invalid     = "invalid"
@@ -41,8 +42,31 @@ type Summary struct {
 
 type RunSpec struct {
 	Summary
-	ProjectRoot string       `json:"projectRoot"`
-	Application *Application `json:"application,omitempty"`
+	ProjectRoot string           `json:"projectRoot"`
+	Application *Application     `json:"application,omitempty"`
+	Build       *BuildInvocation `json:"build,omitempty"`
+}
+
+type BuildInvocation struct {
+	Tool       string      `json:"tool"`
+	WorkingDir string      `json:"workingDir"`
+	Tasks      Arguments   `json:"tasks,omitempty"`
+	Goals      Arguments   `json:"goals,omitempty"`
+	Profiles   []string    `json:"profiles,omitempty"`
+	Options    Arguments   `json:"options"`
+	Env        Environment `json:"env"`
+	InheritEnv bool        `json:"inheritEnv"`
+}
+
+func (b BuildInvocation) Args() Arguments {
+	if b.Tool == "gradle" {
+		return append(slices.Clone(b.Tasks), b.Options...)
+	}
+	args := slices.Clone(b.Options)
+	if len(b.Profiles) > 0 {
+		args = append(args, "-P"+strings.Join(b.Profiles, ","))
+	}
+	return append(args, b.Goals...)
 }
 
 type JDK struct {
@@ -62,6 +86,21 @@ type Application struct {
 	Build       bool        `json:"buildBeforeLaunch"`
 	JDK         JDK         `json:"jdk"`
 	Defaulted   []string    `json:"defaulted"`
+	SpringBoot  *SpringBoot `json:"springBoot,omitempty"`
+}
+
+// Generated options refer to the final VM array by index. This keeps values
+// behind the same redaction boundary as user-supplied VM arguments.
+type SpringBoot struct {
+	IncludeProvided bool           `json:"includeProvidedScope"`
+	Optimize        bool           `json:"launchOptimization"`
+	JMX             bool           `json:"jmxAgent"`
+	Generated       []OptionSource `json:"generatedVmOptions"`
+}
+
+type OptionSource struct {
+	Index int    `json:"index"`
+	Field string `json:"field"`
 }
 
 // Keep raw overrides available only to the executor. Both show and plan use

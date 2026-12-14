@@ -1,0 +1,12 @@
+<component name="ProjectRunConfigurationManager">
+  <configuration name="Multi" type="Application">
+    <option name="MAIN_CLASS_NAME" value="demo.Main"/>
+    <module name="suite.app.main"/>
+    <method v="2"><option name="Make" enabled="true"/></method>
+  </configuration>
+  <configuration name="Ambiguous" type="Application">
+    <option name="MAIN_CLASS_NAME" value="demo.Main"/>
+    <module name="app.main"/>
+    <method v="2"><option name="Make" enabled="true"/></method>
+  </configuration>
+</component>

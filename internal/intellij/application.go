@@ -32,17 +32,19 @@ func Decode(root, home, path string, data []byte) ([]model.RunSpec, *model.Diagn
 		if !n.nonempty("name") || !n.nonempty("type") {
 			a.invalid("configuration", "Provide a display name and configuration type.")
 		}
-		if a.Type != "Application" {
-			switch a.Type {
-			case "GradleRunConfiguration":
-				a.Kind = "gradle"
-			case "MavenRunConfiguration":
-				a.Kind = "maven"
-			}
-			a.block(model.Unsupported, "E_UNSUPPORTED_TYPE", "type", "Only IntelliJ Application configurations can launch in this version.")
-		} else {
+		switch a.Type {
+		case "Application":
 			a.Kind = "application"
-			a.application(n)
+			a.application(n, "Application", "MAIN_CLASS_NAME")
+		case "SpringBootApplicationConfigurationType":
+			a.Kind = "spring_boot"
+			a.application(n, "Spring Boot", "SPRING_BOOT_MAIN_CLASS")
+		case "GradleRunConfiguration":
+			a.buildConfig(n, "gradle", "Gradle", "ExternalSystemSettings")
+		case "MavenRunConfiguration":
+			a.buildConfig(n, "maven", "Maven", "MavenSettings")
+		default:
+			a.block(model.Unsupported, "E_UNSUPPORTED_TYPE", "type", "Select a supported IntelliJ configuration type.")
 		}
 		specs = append(specs, a.RunSpec)
 	}
@@ -74,7 +76,7 @@ func (a *adapter) unsupported(field string) {
 }
 
 func (a *adapter) check(n *node, container bool, allowed ...string) {
-	if n.hasText {
+	if n.text != "" {
 		a.unsupported(n.name + " text")
 	}
 	for _, k := range slices.Sorted(maps.Keys(n.attrs)) {
@@ -128,19 +130,27 @@ func (a *adapter) boolean(field, value string) bool {
 
 var mainClass = regexp.MustCompile(`^[\pL_$][\pL\pN_$]*(\.[\pL_$][\pL\pN_$]*)*$`)
 
-func (a *adapter) application(n *node) {
+func (a *adapter) header(n *node, factory string) {
+	a.check(n, true, "name", "type", "factoryName", "default", "nameIsGenerated", "folderName")
+	if n.present("factoryName") && n.attrs["factoryName"] != factory {
+		a.unsupported("factoryName")
+	}
+	if n.present("default") && n.attrs["default"] != "false" {
+		a.unsupported("default")
+	}
+}
+
+func (a *adapter) application(n *node, factory, mainField string) {
+	a.header(n, factory)
 	app := &model.Application{
 		VMArgs: []string{}, ProgramArgs: []string{}, Env: model.Environment{},
 		Build: true, InheritEnv: true, WorkingDir: a.ProjectRoot,
 		JDK: model.JDK{Source: "gradle_toolchain", Deferred: true}, Defaulted: []string{},
 	}
 	a.Application = app
-	a.check(n, true, "name", "type", "factoryName", "default", "nameIsGenerated", "folderName")
-	if n.present("factoryName") && n.attrs["factoryName"] != "Application" {
-		a.unsupported("factoryName")
-	}
-	if n.present("default") && n.attrs["default"] != "false" {
-		a.unsupported("default")
+	var spring springOptions
+	if a.Kind == "spring_boot" {
+		app.SpringBoot = &model.SpringBoot{IncludeProvided: true, Optimize: true, JMX: true, Generated: []model.OptionSource{}}
 	}
 	var jre string
 	var useJRE bool
@@ -149,6 +159,12 @@ func (a *adapter) application(n *node) {
 			continue
 		}
 		switch c.name {
+		case "additionalParameters":
+			if app.SpringBoot == nil {
+				a.unsupported(c.name)
+			} else {
+				spring.properties = a.springProperties(c)
+			}
 		case "module":
 			a.check(c, false, "name")
 			app.Module = a.expand("module", c.attrs["name"])
@@ -156,7 +172,7 @@ func (a *adapter) application(n *node) {
 				a.invalid("module", "Provide a module name or omit the module element.")
 			}
 		case "envs":
-			a.environment(c)
+			a.environment(c, app.Env)
 		case "method":
 			a.before(c)
 		case "option":
@@ -165,11 +181,17 @@ func (a *adapter) application(n *node) {
 			if !a.once("option." + key) {
 				continue
 			}
+			if app.SpringBoot != nil && a.springOption(c, &spring) {
+				continue
+			}
 			if !c.nonempty("name") || !c.present("value") {
+				if key == "ALTERNATIVE_JRE_PATH" && !c.present("value") {
+					continue
+				}
 				a.invalid("option."+key, "Specify the option name and value.")
 			}
 			switch key {
-			case "MAIN_CLASS_NAME":
+			case mainField:
 				app.MainClass = v
 			case "VM_PARAMETERS":
 				app.VMArgs = a.args(key, v)
@@ -198,9 +220,12 @@ func (a *adapter) application(n *node) {
 		}
 	}
 	if macro.MatchString(app.MainClass) {
-		a.block(model.Unsupported, "E_UNKNOWN_MACRO", "MAIN_CLASS_NAME", "Specify the literal JVM main class without macros.")
+		a.block(model.Unsupported, "E_UNKNOWN_MACRO", mainField, "Specify the literal JVM main class without macros.")
 	} else if !mainClass.MatchString(app.MainClass) {
-		a.invalid("MAIN_CLASS_NAME", "Set an explicit, fully qualified JVM main class.")
+		a.invalid(mainField, "Set an explicit, fully qualified JVM main class.")
+	}
+	if app.SpringBoot != nil {
+		a.springVM(spring)
 	}
 	if useJRE {
 		app.JDK = model.JDK{Source: "configuration", Home: a.expand("ALTERNATIVE_JRE_PATH", jre)}
@@ -221,7 +246,7 @@ func (a *adapter) application(n *node) {
 	}
 }
 
-func (a *adapter) environment(n *node) {
+func (a *adapter) environment(n *node, env model.Environment) {
 	a.check(n, true)
 	for _, c := range n.children {
 		if c.name != "env" {
@@ -229,20 +254,27 @@ func (a *adapter) environment(n *node) {
 			continue
 		}
 		a.check(c, false, "name", "value")
-		name := c.attrs["name"]
-		if !c.nonempty("name") || strings.Contains(name, "=") || !c.present("value") {
+		if !c.present("value") {
 			a.invalid("envs", "Provide a nonempty variable name without '=' and a value.")
 			continue
 		}
-		key := name
-		if runtime.GOOS == "windows" {
-			key = strings.ToUpper(key)
-		}
-		if !a.once("env." + key) {
-			continue
-		}
-		a.Application.Env[name] = a.expand("envs", c.attrs["value"])
+		a.putEnv(env, c.attrs["name"], c.attrs["value"])
 	}
+}
+
+func (a *adapter) putEnv(env model.Environment, name, value string) {
+	if strings.TrimSpace(name) == "" || strings.Contains(name, "=") {
+		a.invalid("envs", "Provide a nonempty variable name without '='.")
+		return
+	}
+	key := name
+	if runtime.GOOS == "windows" {
+		key = strings.ToUpper(key)
+	}
+	if !a.once("env." + key) {
+		return
+	}
+	env[name] = a.expand("envs", value)
 }
 
 func (a *adapter) before(n *node) {

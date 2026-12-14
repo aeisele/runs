@@ -9,7 +9,7 @@ import (
 	"runs/internal/planner"
 )
 
-const help = `runs discovers shared IntelliJ configurations and launches Gradle JVM applications.
+const help = `runs launches shared IntelliJ Application, Spring Boot, Gradle and Maven configurations.
 
 Usage
   runs list [--json]
@@ -20,6 +20,7 @@ Usage
   runs --help | --version
 
 Use --root <directory> to override the nearest project root.
+Only Application and Spring Boot accept --java-home, --module and trailing arguments.
 --trust permits arbitrary repository and build code for this run only.
 `
 

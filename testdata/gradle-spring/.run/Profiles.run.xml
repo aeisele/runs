@@ -1,0 +1,25 @@
+<component name="ProjectRunConfigurationManager">
+  <configuration name="Profiles" type="SpringBootApplicationConfigurationType" factoryName="Spring Boot">
+    <option name="ACTIVE_PROFILES" value="dev,local"/>
+    <option name="ENABLE_LAUNCH_OPTIMIZATION" value="false"/>
+    <option name="ENABLE_JMX_AGENT" value="false"/>
+    <option name="INCLUDE_PROVIDED_SCOPE" value="false"/>
+    <additionalParameters>
+      <param>
+        <option name="enabled" value="true"/>
+        <option name="name" value="demo.value"/>
+        <option name="value" value="from XML"/>
+      </param>
+      <param>
+        <option name="enabled" value="true"/>
+        <option name="name" value="demo.cli"/>
+        <option name="value" value="from system property"/>
+      </param>
+    </additionalParameters>
+    <envs><env name="DEMO_VALUE" value="from environment"/></envs>
+    <module name="profiles.main"/>
+    <option name="PROGRAM_PARAMETERS" value="--demo.cli=argument"/>
+    <option name="SPRING_BOOT_MAIN_CLASS" value="demo.Boot"/>
+    <method v="2"><option name="Make" enabled="true"/></method>
+  </configuration>
+</component>
