@@ -52,7 +52,7 @@ func evaluate() error {
 		return err
 	}
 	var results bytes.Buffer
-	fmt.Fprintln(&results, "repository\ttype\tstatus\tblocking diagnostics")
+	fmt.Fprintln(&results, "repository\ttype\tstatus\texecution settings\tblocking diagnostics")
 	counts := map[string]int{}
 	for _, r := range rows[1:] {
 		repo, path, sha := r[0], r[1], r[2]
@@ -77,16 +77,58 @@ func evaluate() error {
 		}
 		if len(specs) == 0 {
 			counts["undiscovered"]++
-			fmt.Fprintf(&results, "%s\t-\tundiscovered\t%s\n", repo, reasons(ds))
+			fmt.Fprintf(&results, "%s\t-\tundiscovered\t-\t%s\n", repo, reasons(ds))
 		}
 		for _, s := range specs {
 			counts[s.Status]++
-			fmt.Fprintf(&results, "%s\t%s\t%s\t%s\n", repo, s.Type, s.Status, reasons(s.Diagnostics))
+			fmt.Fprintf(&results, "%s\t%s\t%s\t%s\t%s\n", repo, s.Type, s.Status, settings(s), reasons(s.Diagnostics))
 		}
 	}
 	fmt.Fprintf(os.Stderr, "%d files, status counts %v\n", len(rows)-1, counts)
 	_, err = os.Stdout.Write(results.Bytes())
 	return err
+}
+
+// Describe the recognized settings without copying arguments, paths,
+// property names, profile names or environment values from public XML.
+func settings(s model.RunSpec) string {
+	var labels []string
+	add := func(condition bool, label string) {
+		if condition {
+			labels = append(labels, label)
+		}
+	}
+	if app := s.Application; app != nil {
+		add(app.MainClass != "", "JVM main")
+		add(app.Module != "", "module")
+		add(app.Build, "make")
+		add(len(app.VMArgs) > 0, "VM options")
+		add(len(app.ProgramArgs) > 0, "program arguments")
+		add(len(app.Env) > 0, "environment")
+		if boot := app.SpringBoot; boot != nil {
+			add(boot.JMX, "JMX")
+			add(boot.Optimize, "optimization")
+			add(boot.IncludeProvided, "provided scope")
+			for _, src := range boot.Generated {
+				add(src.Field == "ACTIVE_PROFILES", "active profiles")
+				if src.Field == "additionalParameters" {
+					labels = append(labels, "property overrides")
+					break
+				}
+			}
+		}
+	}
+	if b := s.Build; b != nil {
+		add(len(b.Tasks) > 0, "task list")
+		add(len(b.Goals) > 0, "goal list")
+		add(len(b.Options) > 0, "options")
+		add(len(b.Profiles) > 0, "profiles")
+		add(len(b.Env) > 0, "environment")
+	}
+	if len(labels) == 0 {
+		return "-"
+	}
+	return strings.Join(labels, ", ")
 }
 
 func inspect(source string, data []byte) ([]model.RunSpec, []model.Diagnostic, error) {

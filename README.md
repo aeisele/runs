@@ -1,8 +1,9 @@
 # runs
 
-Inspect shared IntelliJ run configurations in the shell and launch a Java
-Application using its Gradle build. This proof of concept covers milestones
-1A–1C. It builds as one Go executable with no third-party Go dependencies.
+Run a shared IntelliJ configuration from the terminal. `runs` launches Java,
+Kotlin and Spring Boot through the project's Gradle runtime classpath. It
+can also invoke configured Gradle tasks and Maven goals. The CLI builds as
+one Go executable with no third-party Go dependencies. No IDE is required.
 
 ## Try it
 
@@ -42,6 +43,23 @@ exit code 42
 
 Use the built binary to observe child exit codes. `go run` wraps nonzero exits.
 
+The other examples use real build tools and may download dependencies. Run
+from the repository root with JDK 21, Gradle and Maven on PATH.
+
+```sh
+./runs --root testdata/gradle-kotlin run Greeting --trust
+./runs --root testdata/gradle-multi run Ambiguous --module :app --trust
+./runs --root testdata/gradle-spring show Profiles --json
+./runs --root testdata/gradle-spring run Profiles --trust
+./runs --root testdata/gradle-tasks run Record --trust
+./runs --root testdata/maven run Resources --trust
+```
+
+`Profiles` reports `profiles=dev,local`, `resource=local`, `value=from XML`
+and `cli=argument` using Spring's Environment. `Record` writes
+`testdata/gradle-tasks/build/observed.txt`. `Resources` writes
+`testdata/maven/target/classes/observed.txt`.
+
 ## Inspect a project
 
 ```sh
@@ -71,7 +89,9 @@ Use the built binary to observe child exit codes. `go run` wraps nonzero exits.
   fields and defaults. `doctor` adds the platform, Java candidates, wrappers
   and installed Gradle and Maven candidates. It does no version probes.
 - `plan` checks local prerequisites and reports blockers, trust requirements
-  and deferred steps. `needs_resolution` means Gradle must still establish
+  and deferred steps. `supported` means the build invocation can be translated
+  statically. The tool, dependencies and build can still fail.
+  `needs_resolution` means Gradle must still establish
   project identity, classpath and any deferred Java selection. Unsupported
   and invalid configurations remain inspectable.
 - `--json` emits a single schema version 1 document on stdout, including for
@@ -86,12 +106,16 @@ project can run arbitrary code with your permissions. There is no isolation.
 Passive commands stay passive even with `--trust`. No IDE, shell profile,
 tool manager or `.envrc` is started by runs.
 
-A repository `gradlew` takes precedence over `gradle` on PATH. An unusable
-wrapper blocks execution. A [Gradle wrapper](https://docs.gradle.org/current/userguide/gradle_wrapper.html)
-can download its declared distribution. runs prints a notice before invoking
-it and requests that Gradle disable automatic JDK provisioning. Trusted builds
-can still access the network, resolve dependencies, write outputs and start
-Gradle daemons. Normal build and wrapper console output goes to stderr.
+The repository's `gradlew` or `mvnw` takes precedence over `gradle` or `mvn`
+on PATH. On Windows the wrapper names are `gradlew.bat` and `mvnw.cmd`.
+An unusable wrapper blocks execution. Wrappers can download their declared
+distributions. The CLI prints a notice before invoking a wrapper. Trusted
+builds can access the network, resolve dependencies, write outputs and
+start daemons. Gradle runtime probes request that automatic JDK provisioning
+be disabled and send build output to stderr. Configured build commands and
+applications inherit all three standard streams.
+
+### Application and Spring Boot execution
 
 A temporary [init script](internal/gradle/probe.gradle) runs twice. The first
 task reports the project graph. The second uses the selected project's
@@ -105,7 +129,7 @@ turns off configuration caching and configuration on demand.
   module requires exactly one eligible project. Ambiguous or unknown names
   fail. `--module :` or `--module :app` on `plan` or `run` selects that project's
   main source set for this invocation.
-- Application Java selection uses `--java-home`, then an explicitly enabled
+- JVM selection uses `--java-home`, then an explicitly enabled
   absolute `ALTERNATIVE_JRE_PATH`, then the project's
   [Gradle Java toolchain](https://docs.gradle.org/current/userguide/toolchains.html).
   Explicit homes must contain executable `bin/java`. Unresolved IDE SDK names
@@ -114,16 +138,20 @@ turns off configuration caching and configuration on demand.
 - The CLI launches Java directly with argument arrays and inherited standard
   streams. Arguments after `--` append literally. Environment values are
   redacted during inspection. Common secret-bearing options such as
-  `--token` and `-Ddb.password=…` are masked too. Arbitrary positional secrets,
-  paths and build or application output can still be visible.
+  `--token`, `-Ddb.password=…` and URLs containing credentials are masked
+  on a best-effort basis. Positional secrets, custom option names, paths,
+  process listings and build or application output can still expose values.
 
 ## Supported IntelliJ subset
 
 The adapter accepts a `ProjectRunConfigurationManager` component or a single
-`configuration` element. It recognizes `Application`, an explicit
-`MAIN_CLASS_NAME` and an optional `module`. Only standard name, type, factory,
-folder, generated-name and non-template metadata are accepted. Unknown
-execution settings, attributes and extensions block launch.
+`configuration` element. An `Application` supplies `MAIN_CLASS_NAME` and
+optionally a `module`. Kotlin requires the actual generated JVM class, including
+any `@file:JvmName` override. Unknown execution settings, attributes and
+extensions block launch. Recognized IDE metadata includes coverage pattern
+filters and the editor's environment variables control.
+
+### Shared JVM settings
 
 | Setting | Behavior |
 | --- | --- |
@@ -139,6 +167,46 @@ The initial interpretation follows the [Application settings](https://www.jetbra
 [IntelliJ argument parser](https://github.com/JetBrains/intellij-community/blob/master/platform/util/src/com/intellij/util/execution/ParametersListUtil.java)
 and [before-launch task reader](https://github.com/JetBrains/intellij-community/blob/master/platform/execution-impl/src/com/intellij/execution/impl/RunManagerImpl.kt).
 
+### Spring Boot
+
+`SpringBootApplicationConfigurationType` maps to `spring_boot`. The launcher
+uses the recorded `SPRING_BOOT_MAIN_CLASS` directly. A generic Application
+starting Spring keeps its Application settings. See the [Spring XML fixtures](testdata/gradle-spring/.run)
+and [IntelliJ's Spring Boot options](https://www.jetbrains.com/help/idea/run-debug-configuration-spring-boot.html).
+
+| IntelliJ setting | Translation |
+| --- | --- |
+| `ACTIVE_PROFILES` | One ordered `-Dspring.profiles.active=…` when nonblank. |
+| `additionalParameters/param` | Enabled property rows become separate `-Dkey=value` arguments, including empty values. |
+| `DEBUG_MODE` | Enables Spring's `-Ddebug` property. No debugger is started. |
+| `ENABLE_LAUNCH_OPTIMIZATION` | Defaults on. Sets `-XX:TieredStopAtLevel=1` and `-noverify`. The latter disables bytecode verification and is deprecated on JDK 21. |
+| `ENABLE_JMX_AGENT` | Defaults on. Enables local JMX, Spring JMX, live beans, application admin and JMX exposure of all management endpoints. No remote port is added. |
+| `INCLUDE_PROVIDED_SCOPE` | Defaults on. If enabled, nonempty Gradle compile-only dependencies block launch because their IDE classpath order is unknown. |
+
+Review these defaults before granting trust. Set the corresponding option
+to `false` in the shared configuration to opt out. The CLI announces JMX
+and optimization before probing Gradle. `show` and `plan` identify generated
+options by index in `application.springBoot.generatedVmOptions` or the JVM
+plan step's `springBoot.generatedVmOptions`. Competing generated JVM settings
+block execution. Program arguments and environment variables remain separate
+so Spring can apply its own precedence rules.
+
+### Gradle tasks and Maven goals
+
+- For `GradleRunConfiguration`, use the configured `externalProjectPath`,
+  ordered `taskNames` and tokenized `scriptParameters`. An explicit leading
+  task in the latter can supply an empty task list. Test-mode runs and
+  custom Gradle VM settings are unsupported.
+- For `MavenRunConfiguration`, use `workingDirPath`, Maven properties,
+  `cmdOptions`, optional POM and project selectors, profile activations
+  and the ordered `goals` list. IDE JRE selections, nonempty custom VM
+  options and workspace dependency resolution block launch.
+- The nearest wrapper between the configured directory and selected root
+  wins for nested builds. A build command must specify its own targets.
+  Enabled before-launch tasks, `--java-home`, `--module` and trailing CLI
+  arguments are rejected. The plan includes the executable, argument array,
+  directory and environment policy in an `invoke_gradle` or `invoke_maven` step.
+
 ## Exit codes
 
 | CLI code | Meaning |
@@ -151,31 +219,58 @@ and [before-launch task reader](https://github.com/JetBrains/intellij-community/
 | 5 | Tool or resolution failure |
 | 6 | Trust required |
 
-Once Java starts, its normal exit status passes through, including values
-that overlap CLI codes. Interrupt handling targets the immediate process.
-Process-tree termination and long-command argument files are unresolved.
+Once Java or a configured build tool starts, its normal exit status passes
+through, including values that overlap CLI codes. On Unix an interrupt
+is forwarded to the immediate child with a three-second grace period.
+On Windows cancellation targets the immediate process. Descendant processes
+and build daemons may survive.
+
+### Windows and command length
+
+Native Windows commands quote wildcard arguments to preserve literal
+`*` and `?` for Java. Batch wrappers run via the system `cmd.exe` with
+AutoRun and delayed expansion disabled. The adapter rejects UNC working
+directories, empty arguments, quotes, control characters, trailing
+backslashes and batch metacharacters such as `%`, `!`, `^`, `&`, `|`, `<`,
+`>` and parentheses. This also excludes Maven's `!profile` syntax via batch.
+It limits the complete batch line to 8,191 UTF-16 units and native lines to
+32,767 including the terminator. Oversize commands fail explicitly.
+There is no argument-file fallback.
 
 ## Verification and limits
 
 ```sh
 go test ./...
 go vet ./...
+go test -race ./...
 RUNS_GRADLE_TEST=1 go test -count=1 -v ./cmd/runs
+RUNS_GRADLE_TEST=1 RUNS_INTEGRATION=1 go test -timeout 15m -count=1 -v ./cmd/runs
+scripts/build-release
 ```
 
-The opt-in test builds the CLI, copies fresh sources into a directory with
+The offline opt-in test builds the CLI, copies fresh sources into a directory with
 spaces, and uses a recording `gradlew` script that delegates to real
 `gradle --offline`. It checks output, wrapper use, the launcher override,
 disabled Make, JPMS rejection and exit 42. The ordinary suite includes
 recording scripts for passive commands and the trust gate.
 
-Tested on Linux amd64 with Go 1.27.4 and OpenJDK 21, using Gradle 9.9.3
-and a separate generated-wrapper smoke test with Gradle 9.2.1. Other Gradle
-versions are unverified. macOS and Windows runtime behavior is unverified.
-Windows batch wrappers are detected and rejected pending a safe adapter.
+The network suite requires JDK 21 and Gradle and Maven on PATH. It downloads
+plugins, dependencies and wrapper distributions in the course of testing.
+It checks Kotlin, multi-project classpath order, toolchains, Spring Boot,
+and generated Gradle 9.2.1 and Maven 3.10.2 wrappers against direct commands.
+The [CI workflow](.github/workflows/ci.yml) runs unit and integration jobs.
+On Linux, the release script requires Bash, Go, tar, zip and sha256sum.
+It writes archives and verified SHA-256 checksums under `dist/` for Linux
+and macOS on amd64 and arm64, plus Windows amd64.
 
-This slice targets conventional non-modular Gradle JVM main source sets.
-Kotlin and multi-project runtime behavior still need real fixture validation.
-There is no support for JPMS, composite builds, custom IntelliJ classpaths,
-other source sets, compound or plugin configurations, Gradle task or Maven
-goal execution, or Maven-backed Application resolution.
+This proof of concept targets conventional non-modular Gradle JVM main
+source sets. JPMS, composite builds, custom IntelliJ classpaths, other source
+sets, compound configurations, other plugin types and Maven-backed JVM
+classpath resolution remain outside this subset. See the [validation
+report](validation/README.md) for platform evidence, real configuration
+coverage and the limits of these measurements.
+
+Nonempty Gradle [WAR provided dependencies](https://docs.gradle.org/current/userguide/war_plugin.html)
+block JVM launches with either provided-scope setting. They can already be on
+the runtime classpath, and removing them safely requires more information
+about the IDE's dependency scopes.

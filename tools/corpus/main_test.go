@@ -1,8 +1,9 @@
 package main
 
 import (
-	"runs/internal/model"
 	"testing"
+
+	"runs/internal/model"
 )
 
 func TestInspect(t *testing.T) {
@@ -11,6 +12,9 @@ func TestInspect(t *testing.T) {
 		specs, ds, err := inspect(path, data)
 		if err != nil || len(ds) > 0 || len(specs) != 2 || specs[0].Status != model.Deferred || reasons(specs[0].Diagnostics) != "-" || reasons(specs[1].Diagnostics) != "E_UNSUPPORTED_TYPE(type)" {
 			t.Fatalf("scan %s: %v %+v %+v", path, err, ds, specs)
+		}
+		if settings(specs[0]) != "JVM main, make" || settings(specs[1]) != "-" {
+			t.Fatal("unexpected execution settings")
 		}
 	}
 	specs, ds, err := inspect(".run/Demo.run.xml", []byte("<malformed>"))

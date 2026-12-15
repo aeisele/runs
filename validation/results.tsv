@@ -1,41 +1,41 @@
-repository	type	status	blocking diagnostics
-iamgio/quarkdown	JetRunConfigurationType	unsupported	E_UNSUPPORTED_TYPE(type)
-apache/ozone	Application	needs_resolution	-
-asciidocfx/AsciidocFX	Application	unsupported	E_UNSUPPORTED_FIELD(VM_PARAMETERS)
-flowdriveai/flowpilot	Application	needs_resolution	-
-qaiu/netdisk-fast-download	Application	needs_resolution	-
-kennycason/kumo	Application	needs_resolution	-
-jarvis2f/telegram-files	Application	unsupported	E_UNSUPPORTED_FIELD(option/option), E_UNSUPPORTED_FIELD(envFilePaths)
-IReaderorg/IReader	JetRunConfigurationType	unsupported	E_UNSUPPORTED_TYPE(type)
-YiiGuxing/TranslationPlugin	GradleRunConfiguration	supported	-
-selenide/selenide	GradleRunConfiguration	supported	-
-pbreault/adb-idea	GradleRunConfiguration	supported	-
-SimonSchubert/LinuxCommandLibrary	GradleRunConfiguration	supported	-
-DroidKaigi/conference-app-2023	GradleRunConfiguration	supported	-
-uwolfer/gerrit-intellij-plugin	GradleRunConfiguration	supported	-
-valentinilk/compose-shimmer	GradleRunConfiguration	supported	-
-ansman/kotshi	GradleRunConfiguration	supported	-
-bucket4j/bucket4j	MavenRunConfiguration	supported	-
-primefaces/primefaces	MavenRunConfiguration	invalid	E_INVALID_FIELD(goals)
-jenkinsci/configuration-as-code-plugin	MavenRunConfiguration	unsupported	E_UNSUPPORTED_FIELD(jreName)
-theotherp/nzbhydra2	MavenRunConfiguration	supported	-
-Pi4J/pi4j	MavenRunConfiguration	unsupported	E_UNSUPPORTED_FIELD(jreName)
-bsommerfeld/pathetic	MavenRunConfiguration	supported	-
-memiiso/debezium-server-iceberg	MavenRunConfiguration	supported	-
-finos/legend-engine	MavenRunConfiguration	supported	-
-AxonIQ/AxonFramework	SpringBootApplicationConfigurationType	unsupported	E_UNSUPPORTED_FIELD(extension)
-FlowCI/flow-core-x	SpringBootApplicationConfigurationType	unsupported	E_UNSUPPORTED_FIELD(VM_PARAMETERS)
-juejin-wuyang/memberclub	SpringBootApplicationConfigurationType	needs_resolution	-
-jdereg/json-io	SpringBootApplicationConfigurationType	needs_resolution	-
-namastack/namastack-outbox	CompoundRunConfigurationType	unsupported	E_UNSUPPORTED_TYPE(type)
-Darkside138/DiscordSoundboard	SpringBootApplicationConfigurationType	needs_resolution	-
-Griefed/ServerPackCreator	SpringBootApplicationConfigurationType	unsupported	E_UNSUPPORTED_FIELD(FRAME_DEACTIVATION_UPDATE_POLICY), E_UNKNOWN_MACRO(WORKING_DIRECTORY)
-zowe/api-layer	SpringBootApplicationConfigurationType	unsupported	E_UNSUPPORTED_FIELD(SHORTEN_COMMAND_LINE), E_UNSUPPORTED_FIELD(VM_PARAMETERS)
-fulcrologic/fulcro	ClojureREPL	unsupported	E_UNSUPPORTED_TYPE(type)
-confluentinc/parallel-consumer	JUnit	unsupported	E_UNSUPPORTED_TYPE(type)
-android/platform-samples	AndroidRunConfigurationType	unsupported	E_UNSUPPORTED_TYPE(type)
-aaa1115910/bv	AndroidRunConfigurationType	unsupported	E_UNSUPPORTED_TYPE(type)
-keymapperorg/KeyMapper	AndroidRunConfigurationType	unsupported	E_UNSUPPORTED_TYPE(type)
-MovingBlocks/TerasologyLauncher	Application	unsupported	E_UNSUPPORTED_FIELD(output_file), E_UNSUPPORTED_FIELD(INCLUDE_PROVIDED_SCOPE), E_UNSUPPORTED_FIELD(shortenClasspath), E_UNSUPPORTED_FIELD(RunnerSettings)
-trynoice/android-app	AndroidRunConfigurationType	unsupported	E_UNSUPPORTED_TYPE(type)
-AchetaGames/Epic-Asset-Manager	ShConfigurationType	unsupported	E_UNSUPPORTED_TYPE(type)
+repository	type	status	execution settings	blocking diagnostics
+iamgio/quarkdown	JetRunConfigurationType	unsupported	-	E_UNSUPPORTED_TYPE(type)
+apache/ozone	Application	needs_resolution	JVM main, module, make, VM options, program arguments	-
+asciidocfx/AsciidocFX	Application	unsupported	JVM main, module, make, VM options	E_UNSUPPORTED_FIELD(VM_PARAMETERS)
+flowdriveai/flowpilot	Application	needs_resolution	JVM main, module, make	-
+qaiu/netdisk-fast-download	Application	needs_resolution	JVM main, module, make	-
+kennycason/kumo	Application	needs_resolution	JVM main, module, make	-
+jarvis2f/telegram-files	Application	unsupported	JVM main, module, make, VM options	E_UNSUPPORTED_FIELD(option/option), E_UNSUPPORTED_FIELD(envFilePaths)
+IReaderorg/IReader	JetRunConfigurationType	unsupported	-	E_UNSUPPORTED_TYPE(type)
+YiiGuxing/TranslationPlugin	GradleRunConfiguration	supported	task list	-
+selenide/selenide	GradleRunConfiguration	supported	task list	-
+pbreault/adb-idea	GradleRunConfiguration	supported	task list	-
+SimonSchubert/LinuxCommandLibrary	GradleRunConfiguration	supported	task list	-
+DroidKaigi/conference-app-2023	GradleRunConfiguration	supported	task list	-
+uwolfer/gerrit-intellij-plugin	GradleRunConfiguration	supported	task list	-
+valentinilk/compose-shimmer	GradleRunConfiguration	supported	task list	-
+ansman/kotshi	GradleRunConfiguration	supported	task list, options	-
+bucket4j/bucket4j	MavenRunConfiguration	supported	goal list	-
+primefaces/primefaces	MavenRunConfiguration	invalid	goal list	E_INVALID_FIELD(goals)
+jenkinsci/configuration-as-code-plugin	MavenRunConfiguration	unsupported	goal list, options, profiles	E_UNSUPPORTED_FIELD(jreName)
+theotherp/nzbhydra2	MavenRunConfiguration	supported	goal list	-
+Pi4J/pi4j	MavenRunConfiguration	unsupported	goal list, options, profiles	E_UNSUPPORTED_FIELD(jreName)
+bsommerfeld/pathetic	MavenRunConfiguration	supported	goal list	-
+memiiso/debezium-server-iceberg	MavenRunConfiguration	supported	goal list	-
+finos/legend-engine	MavenRunConfiguration	supported	goal list	-
+AxonIQ/AxonFramework	SpringBootApplicationConfigurationType	unsupported	JVM main, module, make, VM options, JMX, optimization, provided scope	E_UNSUPPORTED_FIELD(extension)
+FlowCI/flow-core-x	SpringBootApplicationConfigurationType	unsupported	JVM main, module, make, VM options, environment, JMX, optimization, provided scope	E_UNSUPPORTED_FIELD(VM_PARAMETERS)
+juejin-wuyang/memberclub	SpringBootApplicationConfigurationType	needs_resolution	JVM main, module, make, VM options, program arguments, JMX, optimization, provided scope	-
+jdereg/json-io	SpringBootApplicationConfigurationType	needs_resolution	JVM main, module, make, VM options, JMX, optimization, provided scope, active profiles	-
+namastack/namastack-outbox	CompoundRunConfigurationType	unsupported	-	E_UNSUPPORTED_TYPE(type)
+Darkside138/DiscordSoundboard	SpringBootApplicationConfigurationType	needs_resolution	JVM main, module, make, VM options, JMX, optimization, provided scope, active profiles	-
+Griefed/ServerPackCreator	SpringBootApplicationConfigurationType	unsupported	JVM main, module, make, VM options, JMX, optimization, provided scope	E_UNSUPPORTED_FIELD(FRAME_DEACTIVATION_UPDATE_POLICY), E_UNKNOWN_MACRO(WORKING_DIRECTORY)
+zowe/api-layer	SpringBootApplicationConfigurationType	unsupported	JVM main, module, make, VM options, JMX, optimization, provided scope, property overrides	E_UNSUPPORTED_FIELD(SHORTEN_COMMAND_LINE), E_UNSUPPORTED_FIELD(VM_PARAMETERS)
+fulcrologic/fulcro	ClojureREPL	unsupported	-	E_UNSUPPORTED_TYPE(type)
+confluentinc/parallel-consumer	JUnit	unsupported	-	E_UNSUPPORTED_TYPE(type)
+android/platform-samples	AndroidRunConfigurationType	unsupported	-	E_UNSUPPORTED_TYPE(type)
+aaa1115910/bv	AndroidRunConfigurationType	unsupported	-	E_UNSUPPORTED_TYPE(type)
+keymapperorg/KeyMapper	AndroidRunConfigurationType	unsupported	-	E_UNSUPPORTED_TYPE(type)
+MovingBlocks/TerasologyLauncher	Application	unsupported	JVM main, module, make	E_UNSUPPORTED_FIELD(output_file), E_UNSUPPORTED_FIELD(INCLUDE_PROVIDED_SCOPE), E_UNSUPPORTED_FIELD(shortenClasspath), E_UNSUPPORTED_FIELD(RunnerSettings)
+trynoice/android-app	AndroidRunConfigurationType	unsupported	-	E_UNSUPPORTED_TYPE(type)
+AchetaGames/Epic-Asset-Manager	ShConfigurationType	unsupported	-	E_UNSUPPORTED_TYPE(type)
