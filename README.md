@@ -40,7 +40,7 @@ line to your shell startup file. In Zsh, initialize `compinit` first.
 
 ```sh
 # Bash
-source <(runs completion bash)
+eval "$(runs completion bash)"
 
 # Zsh
 autoload -Uz compinit && compinit

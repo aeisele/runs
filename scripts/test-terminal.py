@@ -80,17 +80,20 @@ def test(root):
     for shell in ["bash", "zsh"]:
         if shell == "bash":
             command = ["bash", "--noprofile", "--norc", "-i"]
-            init = ""
+            # Bash 3.2 cannot source a script from process substitution.
+            init = 'eval "$(runs completion bash)"'
         else:
             command = ["zsh", "-f", "-i"]
-            init = 'autoload -Uz compinit; compinit -i -D; '
+            init = 'autoload -Uz compinit; compinit -i -D; source <(runs completion zsh)'
         # Split the sentinel in the input so terminal echo cannot match it.
         session(root.parent, command, [
-            (init + f"source <(runs completion {shell}); echo READY''TOGO\n", "READYTOGO"),
+            (init + "; echo READY''TOGO\n", "READYTOGO"),
             ('runs --root "project space" sh\tMy\t--j\t\n', '"index":0'),
             ('runs show --root project\\ space Dan\t\n', "[1] Danger"),
+            ('runs --root "project space" show "Dan\t\n', "[1] Danger"),
             ('runs --root "project space" show intellij:.run/Test\\ 2\t\n', "[2] Bingo"),
             ('runs --root "project space" show "My\t\n', "[0] My App"),
+            ('runs show 2 --root proj\t\n', "[2] Bingo"),
             ("exit\n", ""),
         ])
         assert not (root.parent / "PWN").exists()

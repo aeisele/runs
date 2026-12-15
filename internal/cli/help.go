@@ -37,7 +37,7 @@ var examples = map[string]string{
 	"plan":       "Check static blockers and show deferred steps. No build is started.\n\n  runs plan 0 --json\n  runs plan \"My App\" --module :server",
 	"run":        "Launch a configuration. Review the project before granting --trust for this invocation.\n\n  runs run 0 --trust\n  runs run \"My App\" --trust -- \"extra argument\"",
 	"doctor":     "Check the root, configuration status, wrappers and installed tools without executing them.\n\n  runs doctor --root ./server --json",
-	"completion": "Load completion in the current shell. In Zsh, initialize compinit first.\n\n  source <(runs completion bash)\n  source <(runs completion zsh)",
+	"completion": "Load completion in the current shell. In Zsh, initialize compinit first.\n\n  eval \"$(runs completion bash)\"\n  source <(runs completion zsh)",
 }
 
 func commandHelp(command string) string {

@@ -1,4 +1,4 @@
-# Load with source <(runs completion bash)
+# Load with eval "$(runs completion bash)" (also works on Bash 3.2).
 _runs() {
     local -a words=()
     local i word candidate quoted trim='' quote=''
@@ -15,7 +15,11 @@ _runs() {
                 ((i+=1))
                 word+=${COMP_WORDS[i]}
             fi
-            if ((i == COMP_CWORD)); then trim=intellij:; fi
+        fi
+        # Bash 3.2 keeps the colon in COMP_WORDS even when Readline
+        # treats it as a word break. Only strip an unquoted prefix.
+        if ((i == COMP_CWORD)) && [[ $COMP_WORDBREAKS == *:* && $word == intellij:* ]]; then
+            trim=intellij:
         fi
         # Never eval text supplied by a project or by the command line.
         quote=''
@@ -26,8 +30,14 @@ _runs() {
         esac
         words+=("$word")
     done
+    local -a generate=(command runs __complete "${words[@]}")
     case ${COMP_WORDS[COMP_CWORD-1]} in
-        --root|--java-home) compopt -o dirnames; return 0 ;;
+        --root|--java-home)
+            if type compopt >/dev/null 2>&1; then
+                compopt -o dirnames
+                return 0
+            fi
+            generate=(compgen -d -- "$word") ;;
     esac
     while IFS= read -r candidate; do
         candidate=${candidate#"$trim"}
@@ -42,7 +52,10 @@ _runs() {
                 ;;
             *) printf -v quoted '%q' "$candidate" ;;
         esac
+        # Readline assumes a trailing quote closes the user's opening
+        # quote, even when it is escaped or reopens the quoted portion.
+        if [[ -n $quote && $quoted == *"$quote" ]]; then quoted+=$quote; fi
         COMPREPLY+=("$quoted")
-    done < <(command runs __complete "${words[@]}")
+    done < <("${generate[@]}")
 }
 complete -F _runs runs
