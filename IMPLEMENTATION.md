@@ -202,7 +202,8 @@ semantics remain unsupported unless explicitly designed.
 ## Later milestones
 
 - Eclipse Java .launch adapter.
-- JUnit launch support.
+- [Private IntelliJ IDEA run configurations](#private-intellij-idea-run-configurations).
+- [IntelliJ IDEA JUnit run configurations](#intellij-idea-junit-run-configurations).
 - Maven-backed Application and Spring Boot classpath resolution.
 - DAP integration.
 - Persistent trust management.
@@ -210,6 +211,43 @@ semantics remain unsupported unless explicitly designed.
 - Export to existing task runners.
 - Command completion for Bash and Zsh.
 - Interactive text menu for running or debugging configurations.
+
+### Private IntelliJ IDEA run configurations
+
+Support project-local configurations that developers keep in
+[`.idea/workspace.xml`](https://www.jetbrains.com/help/idea/run-debug-configuration-java-application.html)
+without sharing them. Milestone 1 continues to read only shared
+`.run/*.run.xml` and `.idea/runConfigurations/*.xml` files.
+
+1. Add explicit opt-in discovery of the workspace's `RunManager`
+   configurations. Ignore unrelated workspace components. Distinguish
+   saved configurations, temporary entries and templates using fixtures.
+2. Show the private source in list, show, plan and JSON. Give each
+   entry a stable ID and report name collisions with shared entries.
+3. Reuse the supported launch adapters and invocation-scoped trust.
+   Diagnose unresolved template settings before executing anything.
+4. Test with sanitized workspace files. Verify default discovery
+   leaves private files unread, opt-in inspection stays passive,
+   secrets stay redacted and launch leaves the workspace unchanged.
+
+### IntelliJ IDEA JUnit run configurations
+
+Support [IntelliJ JUnit configurations](https://www.jetbrains.com/help/idea/run-debug-configuration-junit.html)
+from shared XML and, with the private source enabled, workspace XML.
+JUnit remains deferred in Milestone 1.
+
+1. Recognize `JUnit` and expose the test selector, module and launch
+   settings in list, show, plan and JSON. Start with class and method
+   selectors. Cover package, pattern and other selectors as their
+   behavior is verified.
+2. Resolve the project's test runtime through its build tool after
+   `--trust`. Preserve the test scope, JDK, JVM options, environment,
+   working directory and before-launch behavior.
+3. Block unsupported or ambiguous selectors and runner options with
+   actionable diagnostics. Never widen a selection to the whole suite.
+4. Use real passing and failing tests plus an unrelated test to verify
+   exactly which tests ran. Check no-match diagnostics, exit status,
+   redaction and passive inspection without IntelliJ.
 
 ### Bash and Zsh completion
 
