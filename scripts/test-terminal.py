@@ -1,5 +1,6 @@
 """Exercise the CLI and real Tab completion in disposable Unix terminals."""
 
+import errno
 import os
 from pathlib import Path
 import pty
@@ -10,6 +11,15 @@ import sys
 import tempfile
 import time
 from xml.sax.saxutils import quoteattr
+
+
+def read_terminal(fd):
+    try:
+        return os.read(fd, 8192)
+    except OSError as err:
+        if err.errno == errno.EIO:  # Linux reports PTY hangup as EIO.
+            return b""
+        raise
 
 
 def session(directory, command, steps, expected_status=0):
@@ -29,20 +39,28 @@ def session(directory, command, steps, expected_status=0):
                 ready, _, _ = select.select([fd], [], [], max(0, deadline - time.monotonic()))
                 if not ready:
                     raise AssertionError(f"{command}: expected {expected!r}, received {pending!r}")
-                chunk = os.read(fd, 8192)
+                chunk = read_terminal(fd)
                 if not chunk:
                     raise AssertionError(f"{command} exited early: {pending!r}")
                 pending += chunk
             if expected:
                 pending = pending.split(expected.encode(), 1)[1]
+        # Drain the terminal until the child exits. Closing a PTY can
+        # block on macOS while it still has output for the parent.
         while time.monotonic() < deadline:
             done, status = os.waitpid(pid, os.WNOHANG)
             if done:
                 pid = None
-                assert os.waitstatus_to_exitcode(status) == expected_status, command
+                code = os.waitstatus_to_exitcode(status)
+                assert code == expected_status, (command, code, pending)
                 return
-            time.sleep(0.01)
-        raise AssertionError(f"{command} did not exit")
+            if select.select([fd], [], [], 0.05)[0]:
+                chunk = read_terminal(fd)
+                if chunk:
+                    pending += chunk
+                else:
+                    time.sleep(0.01)
+        raise AssertionError(f"{command} did not exit: {pending!r}")
     finally:
         os.close(fd)
         if pid:
@@ -85,17 +103,20 @@ def test(root):
         else:
             command = ["zsh", "-f", "-i"]
             init = 'autoload -Uz compinit; compinit -i -D; source <(runs completion zsh)'
-        # Split the sentinel in the input so terminal echo cannot match it.
-        session(root.parent, command, [
-            (init + "; echo READY''TOGO\n", "READYTOGO"),
+        # Wait until the shell is ready for each line, including exit.
+        # Split the prompt in the input so terminal echo cannot match it.
+        steps = [(init + "; PS1=RUNS''PROMPT\n", "RUNSPROMPT")]
+        for keys, expected in [
             ('runs --root "project space" sh\tMy\t--j\t\n', '"index":0'),
             ('runs show --root project\\ space Dan\t\n', "[1] Danger"),
             ('runs --root "project space" show "Dan\t\n', "[1] Danger"),
             ('runs --root "project space" show intellij:.run/Test\\ 2\t\n', "[2] Bingo"),
             ('runs --root "project space" show "My\t\n', "[0] My App"),
             ('runs show 2 --root proj\t\n', "[2] Bingo"),
-            ("exit\n", ""),
-        ])
+        ]:
+            steps.extend([(keys, expected), ("", "RUNSPROMPT")])
+        steps.append(("exit\n", ""))
+        session(root.parent, command, steps)
         assert not (root.parent / "PWN").exists()
         assert not (root / "invoked").exists()
         print(f"{shell} completion passed")
