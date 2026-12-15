@@ -5,6 +5,51 @@ Kotlin and Spring Boot through the project's Gradle runtime classpath. It
 can also invoke configured Gradle tasks and Maven goals. The CLI builds as
 one Go executable with no third-party Go dependencies. No IDE is required.
 
+## Choose a configuration
+
+With `runs` on PATH, start in the directory containing your shared configurations.
+
+```sh
+runs list
+runs show 0
+runs plan 0
+runs run 0 --trust
+```
+
+The first entry is **0**. Numbers follow the file and XML order of the
+complete list, including blocked configurations. They can change when files
+change or you select another root. For scripts, use a full ID such as
+`'intellij:.run/Example.run.xml#0'`. Its suffix is the position *in that file*.
+An all-digit selector always means a list number, so use the full ID for
+numeric names. Quote names containing spaces, as in `runs show "My App"`.
+
+At a terminal, type `runs` to browse. Enter a number to inspect, `p 0` to plan
+or `r 0` to run. Use `/text` to filter by name, `/` to reset, `n` and `b`
+to page, and `q` or Enter to cancel. Filtering keeps the original numbers.
+`runs show` opens the picker for inspection. Use `runs run --trust` to
+choose and launch after reviewing the project. Without the command-line
+flag, `runs run 0` identifies the entry and prints a retry command.
+The menu never grants trust. There are no prompts for explicit selectors,
+JSON, redirected streams or completion. See `runs show --help` or
+`runs help run` for more examples.
+
+### Tab completion
+
+Run the matching command in your shell. To keep it enabled, add the same
+line to your shell startup file. In Zsh, initialize `compinit` first.
+
+```sh
+# Bash
+source <(runs completion bash)
+
+# Zsh
+autoload -Uz compinit && compinit
+source <(runs completion zsh)
+```
+
+Completion suggests commands, flags, numbers, unique names and full IDs.
+It honors `--root`, stops after `--` and uses passive discovery only.
+
 ## Try it
 
 Use Go 1.24 or newer. The included Java demo needs Gradle on PATH and a local
@@ -81,7 +126,7 @@ and `cli=argument` using Spring's Environment. `Record` writes
   `workspace.xml`. Reads are confined with Go's `os.Root`. Symlinked
   configuration directories and XML files are rejected. Limits per file
   are 1 MiB, 10,000 elements and 32 nesting levels.
-- IDs use `intellij:<relative/slash/path>#<zero-based-index>`. IDs take
+- IDs use `intellij:<relative/slash/path>#<zero-based-index>`. Full IDs take
   precedence over exact, case-sensitive display names. An ambiguous name
   returns every matching ID. Try `./runs show Duplicate --root testdata/intellij --json`.
 - `list` reports each source and compatibility status. Malformed files produce
@@ -96,11 +141,13 @@ and `cli=argument` using Spring's Environment. `Record` writes
   and invalid configurations remain inspectable.
 - `--json` emits a single schema version 1 document on stdout, including for
   errors. A blocked plan still returns the plan, with a nonzero exit code.
-  `run` rejects `--json` so the application owns stdout.
+  `list`, `doctor` and `show` include `index` alongside `id`. Plans include
+  `configurationIndex` and `configurationId`. `run` rejects `--json` so
+  the application owns stdout.
 
 ## Trust and execution
 
-Only `run <name-or-id> --trust` may invoke repository code. Trust lasts for
+Only a Run action with explicit `--trust` may invoke repository code. Trust lasts for
 one invocation. Review the build and wrapper first. Even querying a Gradle
 project can run arbitrary code with your permissions. There is no isolation.
 Passive commands stay passive even with `--trust`. No IDE, shell profile,
@@ -243,10 +290,15 @@ There is no argument-file fallback.
 go test ./...
 go vet ./...
 go test -race ./...
+go build -o runs ./cmd/runs
+python3 scripts/test-terminal.py ./runs
 RUNS_GRADLE_TEST=1 go test -count=1 -v ./cmd/runs
 RUNS_GRADLE_TEST=1 RUNS_INTEGRATION=1 go test -timeout 15m -count=1 -v ./cmd/runs
 scripts/build-release
 ```
+
+The terminal test uses Python 3, Bash and Zsh on Unix. It sends actual Tab
+keystrokes and checks filter, cancellation, trust and child stdin behavior.
 
 The offline opt-in test builds the CLI, copies fresh sources into a directory with
 spaces, and uses a recording `gradlew` script that delegates to real

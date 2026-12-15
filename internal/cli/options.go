@@ -2,6 +2,7 @@ package cli
 
 import (
 	"errors"
+	"fmt"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -9,24 +10,9 @@ import (
 	"runs/internal/planner"
 )
 
-const help = `runs launches shared IntelliJ Application, Spring Boot, Gradle and Maven configurations.
-
-Usage
-  runs list [--json]
-  runs show <name-or-id> [--json]
-  runs plan <name-or-id> [--json] [--module :path] [--java-home directory]
-  runs run <name-or-id> --trust [--module :path] [--java-home directory] [-- args...]
-  runs doctor [--json]
-  runs --help | --version
-
-Use --root <directory> to override the nearest project root.
-Only Application and Spring Boot accept --java-home, --module and trailing arguments.
---trust permits arbitrary repository and build code for this run only.
-`
-
 type options struct {
 	command, target, root string
-	json, trust           bool
+	json, trust, help     bool
 	overrides             planner.Overrides
 }
 
@@ -37,17 +23,19 @@ func parse(args []string) (options, error) {
 		args = args[:i]
 	}
 	o.json = slices.Contains(args, "--json")
-	var positional []string
+	var argsAfterCommand []string
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
 		switch arg {
 		case "--json":
+		case "--help", "-h":
+			o.help = true
 		case "--trust":
 			o.trust = true
 		case "--root", "--module", "--java-home":
 			i++
 			if i >= len(args) || args[i] == "" || strings.HasPrefix(args[i], "--") {
-				return o, errors.New("An option is missing its value.")
+				return o, fmt.Errorf("%s requires a value", arg)
 			}
 			switch arg {
 			case "--root":
@@ -64,35 +52,55 @@ func parse(args []string) (options, error) {
 				}
 				o.overrides.JavaHome = path
 			}
-		case "--help", "-h", "--version":
-			positional = append(positional, arg)
 		default:
-			if strings.HasPrefix(arg, "-") {
-				return o, errors.New("Unknown option.")
+			if strings.HasPrefix(arg, "-") && arg != "--version" {
+				return o, errors.New("Unknown option. Check the flags for this command.")
 			}
-			positional = append(positional, arg)
+			if o.command == "" {
+				if arg != "--version" && !slices.Contains(commands, arg) {
+					return o, errors.New("Unknown command.")
+				}
+				o.command = arg
+			} else {
+				argsAfterCommand = append(argsAfterCommand, arg)
+			}
 		}
 	}
-	if len(positional) == 0 {
-		return o, errors.New("Specify a command.")
+	if o.command == "help" {
+		if len(argsAfterCommand) > 1 || len(argsAfterCommand) == 1 && !slices.Contains(commands, argsAfterCommand[0]) {
+			return o, errors.New("Choose one command to get help.")
+		}
+		o.help = true
+		if len(argsAfterCommand) == 1 {
+			o.command = argsAfterCommand[0]
+		}
 	}
-	o.command = positional[0]
-	count := 1
+	if o.help {
+		return o, nil
+	}
 	switch o.command {
-	case "list", "doctor", "--help", "-h", "--version":
-	case "run", "plan", "show":
-		count = 2
+	case "show", "plan", "run":
+		if len(argsAfterCommand) > 1 {
+			return o, fmt.Errorf("Choose one configuration. Quote names with spaces, for example %s.", example(o.command, `"My App"`))
+		}
+		if len(argsAfterCommand) == 1 {
+			o.target = argsAfterCommand[0]
+			if o.target == "" {
+				return o, errors.New(missingSelector(o.command))
+			}
+		}
+	case "completion":
+		if len(argsAfterCommand) != 1 || (argsAfterCommand[0] != "bash" && argsAfterCommand[0] != "zsh") || o.json {
+			return o, errors.New("Choose a shell with runs completion bash or runs completion zsh.")
+		}
+		o.target = argsAfterCommand[0]
 	default:
-		return o, errors.New("Unknown command.")
-	}
-	if len(positional) != count {
-		return o, errors.New("Incorrect number of arguments.")
-	}
-	if count == 2 {
-		o.target = positional[1]
+		if len(argsAfterCommand) > 0 {
+			return o, errors.New("This command takes no configuration. Try runs show 0 to inspect one.")
+		}
 	}
 	if o.command == "run" && o.json {
-		return o, errors.New("run does not support --json.")
+		return o, errors.New("run does not support --json. Use runs plan 0 --json for inspection.")
 	}
 	if o.command != "run" && o.overrides.Extra != nil {
 		return o, errors.New("Only run accepts arguments after --.")

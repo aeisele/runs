@@ -34,13 +34,14 @@ type Invocation struct {
 }
 
 type Plan struct {
-	SchemaVersion   int                `json:"schemaVersion"`
-	ConfigurationID string             `json:"configurationId"`
-	Status          string             `json:"status"`
-	RequiresTrust   bool               `json:"requiresTrust"`
-	Blocked         bool               `json:"blocked"`
-	Steps           []Step             `json:"steps"`
-	Diagnostics     []model.Diagnostic `json:"diagnostics"`
+	SchemaVersion      int                `json:"schemaVersion"`
+	ConfigurationID    string             `json:"configurationId"`
+	ConfigurationIndex int                `json:"configurationIndex"`
+	Status             string             `json:"status"`
+	RequiresTrust      bool               `json:"requiresTrust"`
+	Blocked            bool               `json:"blocked"`
+	Steps              []Step             `json:"steps"`
+	Diagnostics        []model.Diagnostic `json:"diagnostics"`
 
 	ExitCode    int                `json:"-"`
 	Root        string             `json:"projectRoot"`
@@ -53,7 +54,7 @@ type Plan struct {
 }
 
 func New(spec model.RunSpec, tools Tools, overrides Overrides) Plan {
-	p := Plan{SchemaVersion: 1, ConfigurationID: spec.ID, Status: spec.Status,
+	p := Plan{SchemaVersion: 1, ConfigurationID: spec.ID, ConfigurationIndex: spec.Index, Status: spec.Status,
 		RequiresTrust: true, Steps: []Step{}, Diagnostics: slices.Clone(spec.Diagnostics),
 		Root: spec.ProjectRoot, ProjectPath: overrides.Module}
 	if p.Status != model.Deferred && p.Status != model.Supported {

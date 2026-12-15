@@ -81,7 +81,9 @@ exec gradle --offline "$@"
 		}
 		return strings.ReplaceAll(stdout.String(), "\r\n", "\n")
 	}
-	got := run(0, "Example", "--", "extra arg", "", "*", "--trust", ".gitkee?", `a*\`, `a"b`)
+	// The first entry in discovery order is Example. Its full ID ends in
+	// #0, as does Exit42's ID in a separate file.
+	got := run(0, "0", "--", "extra arg", "", "*", "--trust", ".gitkee?", `a*\`, `a"b`)
 	want := fmt.Sprintf(`arg[0]=<--message>
 arg[1]=<hello world>
 arg[2]=<>
@@ -123,7 +125,7 @@ resource=from the runtime classpath
 	// would now fail even on an otherwise up-to-date build.
 	write("build.gradle", read("build.gradle")+"\ntasks.named('classes') { doLast { throw new GradleException('unexpected build') } }\n")
 	write(".run/Exit42.run.xml", strings.Replace(read(".run/Exit42.run.xml"), `enabled="true"`, `enabled="false"`, 1))
-	run(42, "Exit42")
+	run(42, "1")
 	write("src/main/java/module-info.java", "module demo {}\n")
 	run(4, "Example")
 }

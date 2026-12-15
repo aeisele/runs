@@ -31,6 +31,7 @@ func Error(code, message, hint string) Diagnostic {
 
 type Summary struct {
 	ID          string       `json:"id"`
+	Index       int          `json:"index"`
 	Name        string       `json:"name"`
 	Kind        string       `json:"kind"`
 	Format      string       `json:"format"`

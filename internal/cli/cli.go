@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"maps"
 	"os"
 	"runtime"
 	"slices"
@@ -41,6 +40,7 @@ func scan(root string) (inventory, []model.RunSpec) {
 			return
 		}
 		for _, s := range items {
+			s.Index = len(specs)
 			specs = append(specs, s)
 			report.Configurations = append(report.Configurations, s.Summary)
 		}
@@ -50,6 +50,10 @@ func scan(root string) (inventory, []model.RunSpec) {
 }
 
 func Main(ctx context.Context, args []string, stdin io.Reader, out, stderr io.Writer) int {
+	if len(args) > 0 && args[0] == "__complete" {
+		complete(out, args[1:])
+		return 0
+	}
 	o, err := parse(args)
 	emit := func(value any, code int) int {
 		if err := json.NewEncoder(out).Encode(value); err != nil {
@@ -68,10 +72,10 @@ func Main(ctx context.Context, args []string, stdin io.Reader, out, stderr io.Wr
 		return code
 	}
 	if err != nil {
-		return fail(2, model.Error("E_USAGE", err.Error(), "See runs --help."))
+		return fail(2, model.Error("E_USAGE", err.Error(), usageHint(o.command)))
 	}
-	if o.command == "--help" || o.command == "-h" || o.command == "--version" {
-		text := help
+	if o.help || o.command == "--version" {
+		text := commandHelp(o.command)
 		if o.command == "--version" {
 			text = "runs 0.1.0-dev\n"
 		}
@@ -80,6 +84,19 @@ func Main(ctx context.Context, args []string, stdin io.Reader, out, stderr io.Wr
 		}
 		fmt.Fprint(out, text)
 		return 0
+	}
+	if o.command == "completion" {
+		fmt.Fprint(out, completionScripts[o.target])
+		return 0
+	}
+	pick := o.target == "" && (o.command == "" || o.command == "show" || o.command == "run")
+	missing := o.command == "plan" && o.target == ""
+	if missing || (pick && (o.json || !terminal(stdin) || !terminal(out) || !terminal(stderr))) {
+		message := "Specify a command."
+		if o.command != "" {
+			message = missingSelector(o.command)
+		}
+		return fail(2, model.Error("E_USAGE", message, usageHint(o.command)))
 	}
 
 	root, err := discovery.Root(".", o.root)
@@ -100,6 +117,17 @@ func Main(ctx context.Context, args []string, stdin io.Reader, out, stderr io.Wr
 		return 0
 	}
 
+	if pick {
+		diagnostics(stderr, report.Diagnostics)
+		if len(specs) == 0 {
+			return fail(3, model.Error("E_CONFIG_NOT_FOUND", "No shared configurations found.", emptyHint))
+		}
+		command, selector, ok := choose(ctx, stdin, stderr, report, o.command)
+		if !ok {
+			return 0
+		}
+		o.command, o.target = command, selector
+	}
 	spec, d := discovery.Lookup(specs, o.target)
 	if d != nil {
 		return fail(3, append([]model.Diagnostic{*d}, report.Diagnostics...)...)
@@ -111,10 +139,12 @@ func Main(ctx context.Context, args []string, stdin io.Reader, out, stderr io.Wr
 				model.RunSpec
 			}{1, spec}, 0)
 		}
-		fmt.Fprintf(out, "%s  %s  %s  %s\n", spec.Name, spec.ID, spec.Type, spec.Status)
+		heading(out, spec.Summary, spec.Status)
 		application(out, spec.Application)
 		if b := spec.Build; b != nil {
-			fmt.Fprintf(out, "  %s %q\n  Directory %s\n  Environment names %q  inherit=%t\n", b.Tool, b.Args().Redacted(), b.WorkingDir, slices.Sorted(maps.Keys(b.Env)), b.InheritEnv)
+			detail(out, "Arguments", fmt.Sprintf("%q", b.Args().Redacted()))
+			detail(out, "Directory", b.WorkingDir)
+			environment(out, b.Env, b.InheritEnv)
 		}
 		diagnostics(stderr, spec.Diagnostics)
 		return 0
@@ -126,12 +156,26 @@ func Main(ctx context.Context, args []string, stdin io.Reader, out, stderr io.Wr
 		if o.json {
 			return emit(plan, plan.ExitCode)
 		}
-		fmt.Fprintf(out, "%s  %s  requires --trust  blocked=%t\n", plan.ConfigurationID, plan.Status, plan.Blocked)
-		for _, step := range plan.Steps {
-			fmt.Fprintln(out, step.Kind, step.Gradle, step.ProjectPath)
+		heading(out, spec.Summary, plan.Status)
+		if plan.Blocked {
+			detail(out, "Launch", "Blocked. See diagnostics.")
+		} else {
+			detail(out, "Launch", "Requires --trust")
+		}
+		for i, step := range plan.Steps {
+			fmt.Fprintf(out, "\n%d. %s\n", i+1, strings.ReplaceAll(step.Kind, "_", " "))
+			if step.Gradle != "" {
+				detail(out, "Gradle", step.Gradle)
+				if step.ProjectPath != "" {
+					detail(out, "Project", step.ProjectPath)
+				}
+			}
 			application(out, step.Application)
 			if b := step.Invocation; b != nil {
-				fmt.Fprintf(out, "  %q %q\n  Directory %s\n  Environment names %q  inherit=%t\n", b.Executable, b.Args.Redacted(), b.WorkingDir, slices.Sorted(maps.Keys(b.Env)), b.InheritEnv)
+				detail(out, "Executable", b.Executable)
+				detail(out, "Arguments", fmt.Sprintf("%q", b.Args.Redacted()))
+				detail(out, "Directory", b.WorkingDir)
+				environment(out, b.Env, b.InheritEnv)
 			}
 		}
 		diagnostics(stderr, plan.Diagnostics)
@@ -142,7 +186,9 @@ func Main(ctx context.Context, args []string, stdin io.Reader, out, stderr io.Wr
 		return fail(2, plan.Diagnostics...)
 	}
 	if o.command != "run" || !o.trust {
-		return fail(6, model.Error("E_TRUST_REQUIRED", "Running a configuration can execute arbitrary repository code.", "Review the repository and pass --trust for this invocation."))
+		message := fmt.Sprintf("Selected [%d] %q. Running it can execute arbitrary repository code.", spec.Index, spec.Name)
+		d := model.Error("E_TRUST_REQUIRED", message, retryHint(o))
+		return fail(6, append([]model.Diagnostic{d}, plan.Diagnostics...)...)
 	}
 	if plan.Blocked {
 		return fail(plan.ExitCode, plan.Diagnostics...)
@@ -186,44 +232,35 @@ func diagnostics(w io.Writer, ds []model.Diagnostic) {
 	for _, d := range ds {
 		fmt.Fprint(w, d.Code)
 		if d.Source != "" {
-			fmt.Fprint(w, "  ", d.Source)
+			fmt.Fprint(w, "  ", display(d.Source))
 		}
 		if d.Field != "" {
-			fmt.Fprintf(w, " [%s]", d.Field)
+			fmt.Fprintf(w, " [%s]", display(d.Field))
 		}
-		fmt.Fprintln(w, " ", d.Message, d.Hint)
+		fmt.Fprintln(w, " ", d.Message)
+		if d.Hint != "" {
+			fmt.Fprintln(w, "  "+d.Hint)
+		}
 		if len(d.Candidates) > 0 {
-			fmt.Fprintln(w, "  ", strings.Join(d.Candidates, ", "))
-		}
-	}
-}
-
-func application(w io.Writer, app *model.Application) {
-	if app == nil {
-		return
-	}
-	fmt.Fprintf(w, "  Main %s  module %q  build=%t\n", app.MainClass, app.Module, app.Build)
-	fmt.Fprintf(w, "  Java %s %s  classpath deferred\n", app.JDK.Source, app.JDK.Home)
-	fmt.Fprintf(w, "  VM %q\n  Arguments %q\n  Directory %s\n", app.VMArgs.Redacted(), app.ProgramArgs.Redacted(), app.WorkingDir)
-	fmt.Fprintf(w, "  Environment names %q  inherit=%t\n", slices.Sorted(maps.Keys(app.Env)), app.InheritEnv)
-	fmt.Fprintf(w, "  Defaults %s\n", strings.Join(app.Defaulted, ", "))
-	if boot := app.SpringBoot; boot != nil {
-		fmt.Fprintf(w, "  Spring Boot  include provided=%t  JMX=%t  optimize=%t\n", boot.IncludeProvided, boot.JMX, boot.Optimize)
-		for _, src := range boot.Generated {
-			fmt.Fprintf(w, "    VM[%d] from %s\n", src.Index, src.Field)
+			fmt.Fprintln(w, "  ", display(strings.Join(d.Candidates, ", ")))
 		}
 	}
 }
 
 func (r inventory) print(out, stderr io.Writer) {
 	if t := r.Tools; t != nil {
-		fmt.Fprintln(out, r.Root, r.Platform)
+		fmt.Fprintln(out, display(r.Root), r.Platform)
 		fmt.Fprintf(out, "Java on PATH %q  JAVA_HOME usable=%t\n", t.JavaOnPath, t.JavaHomeUsable)
 		fmt.Fprintf(out, "Gradle project=%t  wrapper %q usable=%t  PATH %q\n", t.GradleProject, t.Gradle.Wrapper, t.Gradle.WrapperUsable, t.Gradle.Installed)
 		fmt.Fprintf(out, "Maven wrapper %q usable=%t  PATH %q\n", t.Maven.Wrapper, t.Maven.WrapperUsable, t.Maven.Installed)
 	}
+	if len(r.Configurations) == 0 {
+		fmt.Fprintf(out, "No shared configurations found in %s.\n%s\n", display(r.Root), emptyHint)
+	} else {
+		table(out, r.Configurations, false)
+		fmt.Fprintln(out, "\nTry runs show 0 or runs plan 0. Numbers may change. Use full IDs in scripts.")
+	}
 	for _, s := range r.Configurations {
-		fmt.Fprintf(out, "%s\t%s\t%s\t%s\n", s.ID, s.Name, s.Kind, s.Status)
 		diagnostics(stderr, s.Diagnostics)
 	}
 	diagnostics(stderr, r.Diagnostics)

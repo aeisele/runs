@@ -44,7 +44,7 @@ func Decode(root, home, path string, data []byte) ([]model.RunSpec, *model.Diagn
 		case "MavenRunConfiguration":
 			a.buildConfig(n, "maven", "Maven", "MavenSettings")
 		default:
-			a.block(model.Unsupported, "E_UNSUPPORTED_TYPE", "type", "Select a supported IntelliJ configuration type.")
+			a.block(model.Unsupported, "E_UNSUPPORTED_TYPE", "type", fmt.Sprintf("IntelliJ type %q cannot run here. Choose an Application, Spring Boot, Gradle or Maven configuration.", a.Type))
 		}
 		specs = append(specs, a.RunSpec)
 	}

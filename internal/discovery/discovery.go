@@ -2,10 +2,12 @@
 package discovery
 
 import (
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -145,7 +147,25 @@ func Scan(dir string, visit func(path string, data []byte)) []model.Diagnostic {
 	return ds
 }
 
+// Numeric selectors are reserved even when they overflow or a configuration
+// has a matching display name. Its full ID remains usable.
+func Numeric(query string) bool {
+	return query != "" && strings.Trim(query, "0123456789") == ""
+}
+
 func Lookup(specs []model.RunSpec, query string) (model.RunSpec, *model.Diagnostic) {
+	if Numeric(query) {
+		index, err := strconv.Atoi(query)
+		if err == nil && index < len(specs) {
+			return specs[index], nil
+		}
+		hint := "No configurations found. Check the project root with runs doctor."
+		if len(specs) != 0 {
+			hint = fmt.Sprintf("Choose 0 through %d from runs list. Use the full ID for a numeric name.", len(specs)-1)
+		}
+		d := model.Error("E_INDEX_OUT_OF_RANGE", "That number is outside the current configuration list.", hint)
+		return model.RunSpec{}, &d
+	}
 	var found model.RunSpec
 	var ids []string
 	for _, s := range specs {
@@ -160,9 +180,9 @@ func Lookup(specs []model.RunSpec, query string) (model.RunSpec, *model.Diagnost
 	if len(ids) == 1 {
 		return found, nil
 	}
-	d := model.Error("E_CONFIG_NOT_FOUND", "No configuration matches.", "Use runs list to check names and IDs.")
+	d := model.Error("E_CONFIG_NOT_FOUND", "No configuration matches.", "Use runs list to check numbers, exact names and IDs.")
 	if len(ids) > 1 {
-		d = model.Error("E_AMBIGUOUS_NAME", "More than one configuration has that name.", "Select one of the matching IDs.")
+		d = model.Error("E_AMBIGUOUS_NAME", "More than one configuration has that name.", "Choose a number from runs list or one of the matching IDs.")
 		d.Candidates = ids
 	}
 	return model.RunSpec{}, &d

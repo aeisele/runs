@@ -24,6 +24,11 @@ jobs:
           cache: false
       - run: go vet ./...
       - run: go test -count=1 ./...
+      - name: Test terminal selection and Tab completion in Bash and Zsh
+        if: runner.os == 'macOS'
+        run: |
+          go build -o runs ./cmd/runs
+          python3 scripts/test-terminal.py ./runs
       - if: runner.os == 'Linux'
         run: |
           test -z "$(gofmt -l cmd internal tools)"
