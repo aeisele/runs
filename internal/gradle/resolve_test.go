@@ -33,7 +33,7 @@ func TestMapping(t *testing.T) {
 		{"unknown", "", "", "E_MODULE_NOT_FOUND"},
 		{"root.with.dots", ":missing", "", "E_MODULE_NOT_FOUND"},
 	} {
-		got, problem := selectProject(projects, tc.module, tc.override)
+		got, problem := selectProject(projects, tc.module, tc.override, "main")
 		if got != tc.want || (problem == nil) != (tc.code == "") || (problem != nil && problem.Code != tc.code) {
 			t.Errorf("%+v => %q %+v", tc, got, problem)
 		}
@@ -41,17 +41,17 @@ func TestMapping(t *testing.T) {
 			t.Errorf("missing candidates: %+v", problem)
 		}
 	}
-	if got, d := selectProject(projects[:1], "", ""); got != ":" || d != nil {
+	if got, d := selectProject(projects[:1], "", "", "main"); got != ":" || d != nil {
 		t.Fatalf("singleton: %s %+v", got, d)
 	}
-	if _, d := selectProject(projects[:1], "unknown", ""); d == nil {
+	if _, d := selectProject(projects[:1], "unknown", "", "main"); d == nil {
 		t.Fatal("guessed an unmatched module")
 	}
-	if _, d := selectProject(nil, "", ""); d == nil || d.Code != "E_GRADLE_PROBE_FAILED" {
+	if _, d := selectProject(nil, "", "", "main"); d == nil || d.Code != "E_GRADLE_PROBE_FAILED" {
 		t.Fatal("accepted malformed graph")
 	}
 	collision := project{":other", "root.with.dots.test", dir, []string{"main"}}
-	if _, d := selectProject(append(projects, collision), collision.Name, ""); d == nil || d.Code != "E_MODULE_AMBIGUOUS" {
+	if _, d := selectProject(append(projects, collision), collision.Name, "", "main"); d == nil || d.Code != "E_MODULE_AMBIGUOUS" {
 		t.Fatal("guessed a project for an ambiguous test source set")
 	}
 }
@@ -74,5 +74,23 @@ func TestRuntimeValidation(t *testing.T) {
 	}
 	if _, d := validate(response{Java: dir, Classpath: paths}); d == nil || d.Code != "E_JDK_UNRESOLVED" {
 		t.Fatal("accepted invalid launcher")
+	}
+}
+
+func TestTestSourceSetMapping(t *testing.T) {
+	dir := t.TempDir()
+	projects := []project{{":", "demo", dir, []string{"main"}}, {":app", "app", dir, []string{"main", "test"}}}
+	for _, module := range []string{"", "app", "demo.app.test", "app.test"} {
+		if path, d := selectProject(projects, module, "", "test"); path != ":app" || d != nil {
+			t.Fatal(module, path, d)
+		}
+	}
+	for _, module := range []string{"demo", "app.main", "other"} {
+		if _, d := selectProject(projects, module, "", "test"); d == nil {
+			t.Fatal(module)
+		}
+	}
+	if _, d := selectProject(projects, "", ":", "test"); d == nil {
+		t.Fatal("accepted project without test set")
 	}
 }

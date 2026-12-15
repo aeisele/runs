@@ -3,9 +3,11 @@ package planner
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"runs/internal/command"
 	"runs/internal/model"
@@ -14,6 +16,27 @@ import (
 type Overrides struct {
 	Module, JavaHome string
 	Extra            []string
+	Debug            *Debug
+}
+
+type Debug struct {
+	Address string `json:"address"`
+	Suspend bool   `json:"suspend"`
+}
+
+func NewDebug(port int, noSuspend bool) *Debug {
+	if port == 0 {
+		port = 5005
+	}
+	return &Debug{Address: fmt.Sprintf("127.0.0.1:%d", port), Suspend: !noSuspend}
+}
+
+func (d Debug) option() string {
+	suspend := "y"
+	if !d.Suspend {
+		suspend = "n"
+	}
+	return "-agentlib:jdwp=transport=dt_socket,server=y,suspend=" + suspend + ",address=" + d.Address
 }
 
 type Step struct {
@@ -37,6 +60,10 @@ type Plan struct {
 	SchemaVersion      int                `json:"schemaVersion"`
 	ConfigurationID    string             `json:"configurationId"`
 	ConfigurationIndex int                `json:"configurationIndex"`
+	Source             string             `json:"source"`
+	Workspace          string             `json:"workspace,omitempty"`
+	Debug              *Debug             `json:"debug,omitempty"`
+	JUnit              *model.JUnit       `json:"junit,omitempty"`
 	Status             string             `json:"status"`
 	RequiresTrust      bool               `json:"requiresTrust"`
 	Blocked            bool               `json:"blocked"`
@@ -55,6 +82,7 @@ type Plan struct {
 
 func New(spec model.RunSpec, tools Tools, overrides Overrides) Plan {
 	p := Plan{SchemaVersion: 1, ConfigurationID: spec.ID, ConfigurationIndex: spec.Index, Status: spec.Status,
+		Source: spec.Source, Workspace: spec.Workspace, Debug: overrides.Debug, JUnit: spec.JUnit,
 		RequiresTrust: true, Steps: []Step{}, Diagnostics: slices.Clone(spec.Diagnostics),
 		Root: spec.ProjectRoot, ProjectPath: overrides.Module}
 	if p.Status != model.Deferred && p.Status != model.Supported {
@@ -72,6 +100,10 @@ func New(spec model.RunSpec, tools Tools, overrides Overrides) Plan {
 		p.Diagnostics = append(p.Diagnostics, d)
 	}
 	if b := spec.Build; b != nil {
+		if p.Debug != nil {
+			fail(4, model.Error("E_UNSUPPORTED_DEBUG", "Build invocations do not identify a target JVM.", "Select an Application, Spring Boot or JUnit configuration."))
+			return p
+		}
 		if overrides.Extra != nil || overrides.Module != "" || overrides.JavaHome != "" {
 			fail(2, model.Error("E_USAGE", "Build configurations do not accept --module, --java-home or trailing arguments.", "Set the tasks, goals and options in the shared configuration."))
 			return p
@@ -95,6 +127,19 @@ func New(spec model.RunSpec, tools Tools, overrides Overrides) Plan {
 		return p
 	}
 	app := *spec.Application
+	if p.JUnit != nil && overrides.Extra != nil {
+		fail(2, model.Error("E_USAGE", "JUnit does not accept trailing program arguments.", "Use the class or method selector in the configuration."))
+		return p
+	}
+	if p.Debug != nil {
+		for _, arg := range app.VMArgs {
+			if strings.HasPrefix(arg, "-agentlib:jdwp") || strings.HasPrefix(arg, "-Xrunjdwp") || strings.HasPrefix(arg, "-agentpath:") && strings.Contains(strings.ToLower(arg), "jdwp") {
+				fail(4, model.Error("E_DEBUG_CONFLICT", "VM_PARAMETERS already sets a debug agent.", "Remove that agent before using debug."))
+				return p
+			}
+		}
+		app.VMArgs = append(slices.Clone(app.VMArgs), p.Debug.option())
+	}
 	if len(overrides.Extra) > 0 {
 		app.ProgramArgs = append(slices.Clone(app.ProgramArgs), overrides.Extra...)
 	}
@@ -129,10 +174,15 @@ func New(spec model.RunSpec, tools Tools, overrides Overrides) Plan {
 	if app.Build {
 		runtimeStep = "build_and_resolve_runtime"
 	}
+	launch := "launch_jvm"
+	if p.JUnit != nil {
+		runtimeStep += "_test"
+		launch = "launch_junit"
+	}
 	p.Steps = []Step{
 		{Kind: "resolve_gradle_project", Gradle: path, ProjectPath: p.ProjectPath},
 		{Kind: runtimeStep},
-		{Kind: "launch_jvm", Classpath: "deferred", Application: p.App},
+		{Kind: launch, Classpath: "deferred", Application: p.App},
 	}
 	return p
 }

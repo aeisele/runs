@@ -35,11 +35,12 @@ func complete(out io.Writer, words []string) {
 		}
 	}
 	var command, root, target string
+	workspace := false
 	for i := 0; i < len(words); i++ {
 		switch word := words[i]; word {
 		case "--", "--help", "-h", "--version":
 			return
-		case "--root", "--module", "--java-home":
+		case "--root", "--module", "--java-home", "--port":
 			i++
 			if i == len(words) {
 				return
@@ -47,7 +48,9 @@ func complete(out io.Writer, words []string) {
 			if word == "--root" {
 				root = words[i]
 			}
-		case "--trust", "--json":
+		case "--workspace":
+			workspace = true
+		case "--trust", "--json", "--debug", "--no-suspend":
 		default:
 			if command == "" {
 				command = word
@@ -60,18 +63,24 @@ func complete(out io.Writer, words []string) {
 		flags := []string{"--help"}
 		switch command {
 		case "":
-			flags = append(flags, "--root", "--version")
+			flags = append(flags, "--root", "--version", "--workspace", "--trust")
 		case "list", "doctor", "show":
-			flags = append(flags, "--root", "--json")
-		case "run", "plan":
-			flags = append(flags, "--root")
-			if command == "run" {
+			flags = append(flags, "--root", "--json", "--workspace")
+		case "run", "plan", "debug":
+			flags = append(flags, "--root", "--workspace")
+			if command != "plan" {
 				flags = append(flags, "--trust")
 			} else {
 				flags = append(flags, "--json")
 			}
-			if !buildTarget(root, target) {
+			if !buildTarget(root, target, workspace) {
 				flags = append(flags, "--java-home", "--module")
+				if command == "plan" {
+					flags = append(flags, "--debug")
+				}
+				if command == "debug" || slices.Contains(words, "--debug") {
+					flags = append(flags, "--port", "--no-suspend")
+				}
 			}
 		}
 		for _, flag := range flags {
@@ -86,18 +95,21 @@ func complete(out io.Writer, words []string) {
 		suggest(commands...)
 	case "completion":
 		suggest("bash", "zsh")
-	case "show", "plan", "run":
-		dir, err := discovery.Root(".", root)
+	case "show", "plan", "run", "debug":
+		dir, err := discovery.Root(".", root, workspace)
 		if err != nil {
 			return
 		}
-		report, _ := scan(dir)
+		report, _ := scan(dir, workspace)
 		counts := make(map[string]int)
 		for _, s := range report.Configurations {
 			counts[s.Name]++
 			counts[s.ID]++
 		}
 		for _, s := range report.Configurations {
+			if command == "debug" && (s.Kind == "maven" || s.Kind == "gradle") {
+				continue
+			}
 			suggest(strconv.Itoa(s.Index))
 			if counts[s.Name] == 1 && !discovery.Numeric(s.Name) && !strings.HasPrefix(s.Name, "-") {
 				suggest(s.Name)
@@ -107,15 +119,15 @@ func complete(out io.Writer, words []string) {
 	}
 }
 
-func buildTarget(root, target string) bool {
+func buildTarget(root, target string, workspace bool) bool {
 	if target == "" {
 		return false
 	}
-	dir, err := discovery.Root(".", root)
+	dir, err := discovery.Root(".", root, workspace)
 	if err != nil {
 		return false
 	}
-	_, specs := scan(dir)
+	_, specs := scan(dir, workspace)
 	spec, d := discovery.Lookup(specs, target)
 	return d == nil && spec.Build != nil
 }

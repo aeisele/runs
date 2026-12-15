@@ -1,4 +1,4 @@
-// Package discovery finds shared files without running repository programs.
+// Package discovery finds configuration files without running repository programs.
 package discovery
 
 import (
@@ -13,6 +13,8 @@ import (
 
 	"runs/internal/model"
 )
+
+const Workspace = ".idea/workspace.xml"
 
 var shared = []struct{ dir, suffix string }{
 	{".idea/runConfigurations", ".xml"},
@@ -30,7 +32,12 @@ func HasGradle(root string) bool {
 	return false
 }
 
-func markers(dir string) bool {
+func markers(dir string, workspace bool) bool {
+	if workspace {
+		if _, err := os.Lstat(filepath.Join(dir, Workspace)); err == nil {
+			return true
+		}
+	}
 	for _, loc := range shared {
 		if st, err := os.Lstat(filepath.Join(dir, loc.dir)); err == nil && (st.IsDir() || st.Mode()&os.ModeSymlink != 0) {
 			return true
@@ -46,7 +53,7 @@ func markers(dir string) bool {
 }
 
 // Root selects the nearest ancestor with any marker, unless explicitly set.
-func Root(start, override string) (string, error) {
+func Root(start, override string, workspace bool) (string, error) {
 	if override != "" {
 		start = override
 	}
@@ -62,7 +69,7 @@ func Root(start, override string) (string, error) {
 		return "", fs.ErrInvalid
 	}
 	for {
-		if override != "" || markers(dir) {
+		if override != "" || markers(dir, workspace) {
 			return dir, nil
 		}
 		parent := filepath.Dir(dir)
@@ -98,10 +105,10 @@ func read(root *os.Root, path string) ([]byte, error) {
 // Scan visits immediate children in slash-normalized path order. os.Root
 // confines directory lookup and file reads. Reject symlinked XML files even
 // within the root, since they could point at private workspace settings.
-func Scan(dir string, visit func(path string, data []byte)) []model.Diagnostic {
+func Scan(dir string, workspace bool, visit func(path string, data []byte)) []model.Diagnostic {
 	ds := []model.Diagnostic{}
 	problem := func(path string) {
-		d := model.Error("E_CONFIG_READ", "Cannot read shared configuration path.", "Check permissions and use regular files with UTF-8 names up to 1 MiB inside the root. Symlinked configurations are unsupported.")
+		d := model.Error("E_CONFIG_READ", "Cannot read configuration path.", "Check permissions and use regular files with UTF-8 names up to 1 MiB inside the root. Symlinked configurations are unsupported.")
 		d.Source = path
 		ds = append(ds, d)
 	}
@@ -112,6 +119,16 @@ func Scan(dir string, visit func(path string, data []byte)) []model.Diagnostic {
 	}
 	defer root.Close()
 	for _, loc := range shared {
+		// .idea/workspace.xml sorts between the two shared directories.
+		if workspace && loc.dir == ".run" {
+			if st, err := root.Lstat(".idea"); err == nil && !st.IsDir() {
+				problem(Workspace)
+			} else if data, err := read(root, filepath.FromSlash(Workspace)); err == nil {
+				visit(Workspace, data)
+			} else if !os.IsNotExist(err) {
+				problem(Workspace)
+			}
+		}
 		st, err := root.Lstat(filepath.FromSlash(loc.dir))
 		if os.IsNotExist(err) {
 			continue

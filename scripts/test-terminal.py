@@ -1,14 +1,17 @@
 """Exercise the CLI and real Tab completion in disposable Unix terminals."""
 
 import errno
+import fcntl
 import os
 from pathlib import Path
 import pty
 import select
 import shutil
 import signal
+import struct
 import sys
 import tempfile
+import termios
 import time
 from xml.sax.saxutils import quoteattr
 
@@ -22,17 +25,23 @@ def read_terminal(fd):
         raise
 
 
-def session(directory, command, steps, expected_status=0):
+def resize(fd, rows, columns):
+    fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, columns, 0, 0))
+
+
+def session(directory, command, steps, expected_status=0, term="dumb"):
     pid, fd = pty.fork()
     if pid == 0:
         os.chdir(directory)
-        os.environ.update(HOME=str(directory), HISTFILE="/dev/null", TERM="dumb")
+        os.environ.update(HOME=str(directory), HISTFILE="/dev/null", TERM=term)
         os.execvp(command[0], command)
 
     try:
         pending = b""
         for keys, expected in steps:
-            if keys:
+            if callable(keys):
+                keys(fd)
+            elif keys:
                 os.write(fd, keys.encode())
             deadline = time.monotonic() + 15
             while expected.encode() not in pending:
@@ -45,6 +54,13 @@ def session(directory, command, steps, expected_status=0):
                 pending += chunk
             if expected:
                 pending = pending.split(expected.encode(), 1)[1]
+                if expected == "\x1b[?1049l":
+                    # The normal screen and cursor must return before output.
+                    deadline = time.monotonic() + 2
+                    while not termios.tcgetattr(fd)[3] & termios.ICANON:
+                        if time.monotonic() > deadline:
+                            raise AssertionError("terminal still in character mode")
+                        time.sleep(0.01)
         # Drain the terminal until the child exits. Closing a PTY can
         # block on macOS while it still has output for the parent.
         while time.monotonic() < deadline:
@@ -80,22 +96,42 @@ def test(root):
     wrapper = root / "gradlew"
     wrapper.write_text("#!/bin/sh\ntouch invoked\nexit 42\n")
     wrapper.chmod(0o755)
-    session(root, ["runs", "show"], [
-        ("", "Enter the number to show"),
-        ("/bingo\n", "2  Bingo"),
-        ("2\n", "demo.Main"),
-    ])
+    # A dumb terminal cannot draw the picker. Ask for a selector instead.
+    for command in [["runs"], ["runs", "run", "--trust"]]:
+        session(root, command, [("", "E_USAGE")], expected_status=2)
+    assert not (root / "invoked").exists()
+
     session(root, ["runs"], [
-        ("", "r <number> Run"),
-        ("r 0\n", "runs run 0 --trust"),
-    ], expected_status=6)
-    session(root, ["runs", "run", "--trust"], [
-        ("", "Enter the number to run"),
-        ("q\n", ""),
-    ])
+        ("", "\x1b[?25l"),
+        ("\x1b[B", "›    1  Danger"),
+        ("/bing", "/ bing"),
+        ("\r", "›    2  Bingo"),
+        ("\r", "\x1b[?25h\x1b[?1049l"),
+        ("", "[2] Bingo"),
+    ], term="xterm-256color")
+    session(root, ["runs"], [
+        ("", "[ Show ]"),
+        ("\x1b[C", "[ Plan ]"),
+        ("\t", "[ Run ]"),
+        ("\r", "runs run 0 --trust"),
+    ], expected_status=6, term="xterm")
+    session(root, ["runs", "show"], [
+        ("", "Enter show"),
+        (lambda fd: resize(fd, 6, 30), "Enlarge terminal"),
+        (lambda fd: resize(fd, 24, 80), "Enter show"),
+        ("\x1b[F\r", "[2] Bingo"),
+    ], term="xterm")
+    for cancel in ["\x03", "\x1b", "q"]:
+        session(root, ["runs", "run", "--trust"], [
+            ("", "Enter run"),
+            (cancel, "\x1b[?25h\x1b[?1049l"),
+        ], term="xterm")
     assert not (root / "invoked").exists()
 
     for shell in ["bash", "zsh"]:
+        if not shutil.which(shell):
+            print(f"{shell} not installed, completion test skipped")
+            continue
         if shell == "bash":
             command = ["bash", "--noprofile", "--norc", "-i"]
             # Bash 3.2 cannot source a script from process substitution.
@@ -131,9 +167,10 @@ def test(root):
     )
     wrapper.write_text('#!/bin/sh\nread -r line\nprintf "child=%s\\n" "$line"\n')
     session(root, ["runs", "run", "--trust"], [
-        ("", "Enter the number to run"),
-        ("0\nsentinel\n", "child=sentinel"),
-    ])
+        ("", "Enter run"),
+        ("\rsentinel\n", "\x1b[?1049l"),
+        ("", "child=sentinel"),
+    ], term="xterm")
     print("Terminal selection and stdin handoff passed")
 
 

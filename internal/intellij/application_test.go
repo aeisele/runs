@@ -133,7 +133,7 @@ func TestExtensionTextDoesNotHideSiblings(t *testing.T) {
 }
 
 func TestMalformed(t *testing.T) {
-	if _, err := parse([]byte("\ufeff<?xml version=\"1.0\"?><configuration/>")); err != nil {
+	if _, err := parse([]byte("\ufeff<?xml version=\"1.0\"?><configuration/>"), false); err != nil {
 		t.Fatalf("UTF-8 BOM: %v", err)
 	}
 	for _, data := range []string{"", "<configuration>", `<configuration/><configuration/>`,

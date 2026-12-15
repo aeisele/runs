@@ -24,14 +24,16 @@ jobs:
           cache: false
       - run: go vet ./...
       - run: go test -count=1 ./...
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update -q && sudo apt-get install -y -q zsh
       - name: Test terminal selection and Tab completion in Bash and Zsh
-        if: runner.os == 'macOS'
+        if: runner.os != 'Windows'
         run: |
           go build -o runs ./cmd/runs
           python3 scripts/test-terminal.py ./runs
       - if: runner.os == 'Linux'
         run: |
-          test -z "$(gofmt -l cmd internal tools)"
+          test -z "$(gofmt -l cmd internal)"
           go test -race ./...
 
   integration:

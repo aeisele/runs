@@ -1,9 +1,11 @@
 # runs
 
-Run a shared IntelliJ configuration from the terminal. `runs` launches Java,
-Kotlin and Spring Boot through the project's Gradle runtime classpath. It
-can also invoke configured Gradle tasks and Maven goals. The CLI builds as
-one Go executable with no third-party Go dependencies. No IDE is required.
+Run an IntelliJ run configuration from the terminal. `runs` launches Java,
+Kotlin and Spring Boot applications and JUnit tests through the project's
+Gradle runtime classpath, optionally under a local debugger. It can also
+invoke configured Gradle tasks and Maven goals. The CLI builds as one Go
+executable. Its only dependency is `golang.org/x/sys` for terminal control.
+No IDE is required.
 
 ## Choose a configuration
 
@@ -23,15 +25,15 @@ change or you select another root. For scripts, use a full ID such as
 An all-digit selector always means a list number, so use the full ID for
 numeric names. Quote names containing spaces, as in `runs show "My App"`.
 
-At a terminal, type `runs` to browse. Enter a number to inspect, `p 0` to plan
-or `r 0` to run. Use `/text` to filter by name, `/` to reset, `n` and `b`
-to page, and `q` or Enter to cancel. Filtering keeps the original numbers.
-`runs show` opens the picker for inspection. Use `runs run --trust` to
-choose and launch after reviewing the project. Without the command-line
-flag, `runs run 0` identifies the entry and prints a retry command.
-The menu never grants trust. There are no prompts for explicit selectors,
-JSON, redirected streams or completion. See `runs show --help` or
-`runs help run` for more examples.
+At a terminal, type `runs` to browse. ↑ and ↓ move, Home, End and the page
+keys jump, ← → and Tab switch between Show, Plan, Run and Debug, and Enter
+confirms. Type `/` to filter by name, digits to jump to a number, and Esc,
+`q` or Ctrl-C to back out. Filtering keeps the original numbers. `runs show`,
+`runs run --trust` and `runs debug --trust` open the same picker for one
+action. The picker never grants trust. Without the command-line flag,
+choosing Run prints the selected entry and a retry command. There are no
+prompts for explicit selectors, JSON, redirected streams, `TERM=dumb` or
+completion. See `runs show --help` or `runs help run` for more examples.
 
 ### Tab completion
 
@@ -119,13 +121,13 @@ and `cli=argument` using Spring's Environment. `Record` writes
 - `--root` wins. Otherwise the nearest directory at or above the current
   directory with any marker wins. Markers are `.run/`,
   `.idea/runConfigurations/`, `settings.gradle[.kts]`, `build.gradle[.kts]`,
-  `pom.xml` and `.git`. For a nested build, point `--root` at the Gradle root
-  containing the shared files.
+  `pom.xml` and `.git`, plus `.idea/workspace.xml` with `--workspace`. For a
+  nested build, point `--root` at the Gradle root containing the shared files.
 - Discovery visits only immediate `.idea/runConfigurations/*.xml` and
-  `.run/*.run.xml` files in path order, then XML order. It skips private
-  `workspace.xml`. Reads are confined with Go's `os.Root`. Symlinked
-  configuration directories and XML files are rejected. Limits per file
-  are 1 MiB, 10,000 elements and 32 nesting levels.
+  `.run/*.run.xml` files in path order, then XML order. It reads the private
+  `.idea/workspace.xml` only with `--workspace`. Reads are confined with
+  Go's `os.Root`. Symlinked configuration directories and XML files are
+  rejected. Limits per file are 1 MiB, 10,000 elements and 32 nesting levels.
 - IDs use `intellij:<relative/slash/path>#<zero-based-index>`. Full IDs take
   precedence over exact, case-sensitive display names. An ambiguous name
   returns every matching ID. Try `./runs show Duplicate --root testdata/intellij --json`.
@@ -226,17 +228,32 @@ and [IntelliJ's Spring Boot options](https://www.jetbrains.com/help/idea/run-deb
 | `ACTIVE_PROFILES` | One ordered `-Dspring.profiles.active=…` when nonblank. |
 | `additionalParameters/param` | Enabled property rows become separate `-Dkey=value` arguments, including empty values. |
 | `DEBUG_MODE` | Enables Spring's `-Ddebug` property. No debugger is started. |
-| `ENABLE_LAUNCH_OPTIMIZATION` | Defaults on. Sets `-XX:TieredStopAtLevel=1` and `-noverify`. The latter disables bytecode verification and is deprecated on JDK 21. |
-| `ENABLE_JMX_AGENT` | Defaults on. Enables local JMX, Spring JMX, live beans, application admin and JMX exposure of all management endpoints. No remote port is added. |
+| `ENABLE_LAUNCH_OPTIMIZATION`, `ENABLE_JMX_AGENT` | Validated but not translated. IntelliJ uses them for faster restarts from the IDE and for its Actuator tab. Their flags would disable bytecode verification with a warning on current JDKs and expose all management endpoints over JMX. |
 | `INCLUDE_PROVIDED_SCOPE` | Defaults on. If enabled, nonempty Gradle compile-only dependencies block launch because their IDE classpath order is unknown. |
 
-Review these defaults before granting trust. Set the corresponding option
-to `false` in the shared configuration to opt out. The CLI announces JMX
-and optimization before probing Gradle. `show` and `plan` identify generated
-options by index in `application.springBoot.generatedVmOptions` or the JVM
+`show` and `plan` identify generated options by index in `application.springBoot.generatedVmOptions` or the JVM
 plan step's `springBoot.generatedVmOptions`. Competing generated JVM settings
 block execution. Program arguments and environment variables remain separate
 so Spring can apply its own precedence rules.
+
+### JUnit
+
+A `JUnit` configuration runs one test class (`TEST_OBJECT` `class`) or one
+zero-argument test method (`method`), named by `MAIN_CLASS_NAME` and
+`METHOD_NAME`. Methods inherited from a superclass are found. Package,
+pattern, directory and tag selections, custom search scopes, forks, repeats
+and program arguments block launch, so a selection is never broadened.
+
+After `--trust`, Gradle builds and resolves the `test` runtime classpath of
+the matching project. Module names may end in `.test`. The CLI then starts a
+small embedded launcher in Java's source-file mode on that classpath. It uses
+the project's own JUnit Platform launcher and engines, so the test runtime
+must include `org.junit.platform:junit-platform-launcher` and the selected
+Java must be a full JDK 11 or newer. JVM options, environment, working
+directory, JDK and Make apply as for an Application. Missing prerequisites
+(`E_JUNIT_JDK`, `E_JUNIT_RUNTIME`), no matching test (`E_JUNIT_NO_MATCH`)
+and test failures are reported distinctly, all with a nonzero exit status.
+A failed or empty selection is never retried more broadly.
 
 ### Gradle tasks and Maven goals
 
@@ -253,6 +270,32 @@ so Spring can apply its own precedence rules.
   Enabled before-launch tasks, `--java-home`, `--module` and trailing CLI
   arguments are rejected. The plan includes the executable, argument array,
   directory and environment policy in an `invoke_gradle` or `invoke_maven` step.
+
+## Private configurations
+
+Configurations that were never shared live in `.idea/workspace.xml`. Add
+`--workspace` to any command to include them. Without the flag the file is
+never read, and it is never written. Only configurations of the
+`RunManager` component are decoded. Editor state, recent-run lists and
+templates are skipped. Entries are labelled private (saved or temporary) and
+get IDs such as `intellij:.idea/workspace.xml#3`, where the suffix also counts
+template slots. They sort between `.idea/runConfigurations` and `.run`, so
+`--workspace` can shift list numbers. Repeat it on every command, including
+the retry with `--trust`. A private entry without its own before-launch list
+is blocked when the workspace holds a template of the same type, because it
+could inherit the template's tasks.
+
+## Debugging
+
+`runs debug <selector> --trust` starts an Application, Spring Boot or JUnit
+JVM with a JDWP listener on `127.0.0.1:5005` and waits for a debugger before
+running any code. Use `--port N` for another port and `--no-suspend` to start
+right away. Attach from your editor or with `jdb -attach 127.0.0.1:5005`.
+The CLI never starts a debugger itself. `runs plan <selector> --debug` shows
+the added `-agentlib:jdwp=…` option without running anything. Build-tool
+configurations and configurations that already load a JDWP agent are
+rejected. Any local process can connect to the listener, so debug only on
+a trusted host.
 
 ## Exit codes
 
@@ -297,8 +340,11 @@ RUNS_GRADLE_TEST=1 RUNS_INTEGRATION=1 go test -timeout 15m -count=1 -v ./cmd/run
 scripts/build-release
 ```
 
-The terminal test uses Python 3, Bash and Zsh on Unix. It sends actual Tab
-keystrokes and checks filter, cancellation, trust and child stdin behavior.
+The terminal test uses Python 3 and a Unix pseudo-terminal. It sends real
+keystrokes to the picker, resizes the terminal and checks filtering,
+cancellation, screen restoration, `TERM=dumb`, the trust gate and child
+stdin. It also drives Tab completion in Bash and Zsh and skips a shell that
+is not installed.
 
 The offline opt-in test builds the CLI, copies fresh sources into a directory with
 spaces, and uses a recording `gradlew` script that delegates to real
@@ -309,6 +355,7 @@ recording scripts for passive commands and the trust gate.
 The network suite requires JDK 21 and Gradle and Maven on PATH. It downloads
 plugins, dependencies and wrapper distributions in the course of testing.
 It checks Kotlin, multi-project classpath order, toolchains, Spring Boot,
+JUnit class, method and inherited-method selection, a `jdb` debugger attach
 and generated Gradle 9.2.1 and Maven 3.10.2 wrappers against direct commands.
 The [CI workflow](.github/workflows/ci.yml) runs unit and integration jobs.
 On Linux, the release script requires Bash, Go, tar, zip and sha256sum.
@@ -318,9 +365,9 @@ and macOS on amd64 and arm64, plus Windows amd64.
 This proof of concept targets conventional non-modular Gradle JVM main
 source sets. JPMS, composite builds, custom IntelliJ classpaths, other source
 sets, compound configurations, other plugin types and Maven-backed JVM
-classpath resolution remain outside this subset. See the [validation
-report](validation/README.md) for platform evidence, real configuration
-coverage and the limits of these measurements.
+classpath resolution remain outside this subset. CI runs the unit and
+integration suites on Linux, macOS (Intel) and Windows, all on amd64. The
+arm64 archives are cross-compiled only.
 
 Nonempty Gradle [WAR provided dependencies](https://docs.gradle.org/current/userguide/war_plugin.html)
 block JVM launches with either provided-scope setting. They can already be on

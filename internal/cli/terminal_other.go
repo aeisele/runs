@@ -2,4 +2,7 @@
 
 package cli
 
-func terminal(any) bool { return false }
+import "os"
+
+func terminal(any) bool                   { return false }
+func openScreen(in, out *os.File) *screen { return nil }

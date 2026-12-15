@@ -109,8 +109,9 @@ Gradle-backed JVM launch path described in
 3. Translate profiles and property overrides to JVM arguments.
    Test ordering, empty values, conflicts and redaction in
    human-readable and JSON output.
-4. Verify IntelliJ defaults for provided dependencies, launch
-   optimization and JMX. Block unsupported semantics with
+4. Verify IntelliJ defaults for provided dependencies. Accept
+   but do not translate the IDE-only JMX and launch optimization
+   settings. Block unsupported semantics with
    actionable diagnostics before launching the application.
 5. Launch a real Gradle Spring Boot fixture with --trust.
    Verify the active profiles and effective properties through
@@ -175,9 +176,9 @@ before expanding to other adapters.
 ## Milestone 1I: Keyboard navigation
 
 Use an alternate screen with a highlighted cursor, keyboard
-actions, scrolling, filtering and resize handling. Preserve the
-line menu as fallback. Verify real key input, screen restoration,
-trust, cancellation and child stdin handoff.
+actions, scrolling, filtering and resize handling. Dumb terminals
+require an explicit selector. Verify real key input, screen
+restoration, resizing, trust, cancellation and child stdin handoff.
 
 ## Milestone 1J: Private configurations
 
@@ -323,6 +324,11 @@ After the initial implementation:
 Keep the corpus reproducible and respect repository
 licenses. Do not execute untrusted repositories without
 review and explicit authorization.
+
+A first measurement of 40 shared configurations from 40
+public repositories, with its scanner, is preserved in
+commit 9f56b43 under `validation/` and `tools/corpus/`.
+Both were removed from the tree afterwards.
 
 ## Go/no-go criteria
 

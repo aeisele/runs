@@ -21,10 +21,10 @@ func (a *adapter) springOption(n *node, s *springOptions) bool {
 		if strings.TrimSpace(value) != "" {
 			s.profiles = a.expand(field, value)
 		}
-	case "ENABLE_LAUNCH_OPTIMIZATION":
-		boot.Optimize = a.boolean(field, value)
-	case "ENABLE_JMX_AGENT":
-		boot.JMX = a.boolean(field, value)
+	case "ENABLE_LAUNCH_OPTIMIZATION", "ENABLE_JMX_AGENT":
+		// These serve IntelliJ itself: faster restarts from the IDE and its
+		// Actuator tab. Validate them, but launch without the IDE's flags.
+		a.boolean(field, value)
 	case "INCLUDE_PROVIDED_SCOPE":
 		boot.IncludeProvided = a.boolean(field, value)
 	case "DEBUG_MODE":
@@ -78,10 +78,8 @@ func (a *adapter) springProperties(n *node) []string {
 func (a *adapter) springVM(s springOptions) {
 	app := a.Application
 	boot := app.SpringBoot
-	for _, key := range []string{"ENABLE_LAUNCH_OPTIMIZATION", "ENABLE_JMX_AGENT", "INCLUDE_PROVIDED_SCOPE"} {
-		if !a.seen["option."+key] {
-			app.Defaulted = append(app.Defaulted, key)
-		}
+	if !a.seen["option.INCLUDE_PROVIDED_SCOPE"] {
+		app.Defaulted = append(app.Defaulted, "INCLUDE_PROVIDED_SCOPE")
 	}
 	keys := map[string]bool{}
 	for _, arg := range app.VMArgs {
@@ -105,17 +103,6 @@ func (a *adapter) springVM(s springOptions) {
 	}
 	if s.debug {
 		add("DEBUG_MODE", "-Ddebug")
-	}
-	if boot.Optimize {
-		if keys["-Xverify:all"] || keys["-Xverify:remote"] || keys["-XX:-TieredCompilation"] {
-			a.invalid("ENABLE_LAUNCH_OPTIMIZATION", "Disable launch optimization or remove incompatible JVM flags.")
-		}
-		add("ENABLE_LAUNCH_OPTIMIZATION", "-XX:TieredStopAtLevel=1", "-noverify")
-	}
-	if boot.JMX {
-		add("ENABLE_JMX_AGENT", "-Dcom.sun.management.jmxremote", "-Dspring.jmx.enabled=true",
-			"-DSpring.liveBeansView.mbeanDomain", "-Dspring.application.admin.enabled=true",
-			"-Dmanagement.endpoints.jmx.exposure.include=*")
 	}
 	add("additionalParameters", s.properties...)
 }

@@ -1,0 +1,28 @@
+<component name="ProjectRunConfigurationManager">
+  <configuration name="Checks" type="JUnit" factoryName="JUnit">
+    <module name="checks.test"/>
+    <option name="TEST_OBJECT" value="class"/>
+    <option name="MAIN_CLASS_NAME" value="example.Checks"/>
+    <option name="VM_PARAMETERS" value='-ea -Ddemo.key="two words"'/>
+    <option name="WORKING_DIRECTORY" value="$PROJECT_DIR$/work"/>
+    <envs><env name="TEST_MODE" value="configured"/></envs>
+    <method v="2"><option name="Make" enabled="true"/></method>
+  </configuration>
+  <configuration name="Selected" type="JUnit">
+    <module name="checks.test"/>
+    <option name="TEST_OBJECT" value="method"/>
+    <option name="MAIN_CLASS_NAME" value="example.Checks"/>
+    <option name="METHOD_NAME" value="selected"/>
+    <option name="VM_PARAMETERS" value='-ea -Ddemo.key="two words"'/>
+    <option name="WORKING_DIRECTORY" value="$PROJECT_DIR$/work"/>
+    <envs><env name="TEST_MODE" value="configured"/></envs>
+    <method v="2"><option name="Make" enabled="true"/></method>
+  </configuration>
+  <configuration name="Inherited" type="JUnit">
+    <module name="checks.test"/>
+    <option name="TEST_OBJECT" value="method"/>
+    <option name="MAIN_CLASS_NAME" value="example.Derived"/>
+    <option name="METHOD_NAME" value="second"/>
+    <method v="2"><option name="Make" enabled="true"/></method>
+  </configuration>
+</component>

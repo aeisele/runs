@@ -116,7 +116,7 @@ func TestSpringBoot(t *testing.T) {
 	f := integration(t, "gradle-spring")
 	for _, tc := range []struct{ name, want string }{
 		{"Profiles", "profiles=dev,local\nresource=local\nvalue=from XML\ncli=argument\njmx=false\noptimized=false\n"},
-		{"Defaults", "profiles=\nresource=base\nvalue=base\ncli=base\njmx=true\noptimized=true\n"},
+		{"Defaults", "profiles=\nresource=base\nvalue=base\ncli=base\njmx=false\noptimized=false\n"},
 	} {
 		out, _ := f.cli(t, 0, "run", tc.name, "--trust")
 		if !strings.HasSuffix(out, tc.want) {

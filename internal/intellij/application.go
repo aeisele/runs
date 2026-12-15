@@ -1,4 +1,4 @@
-// Package intellij adapts shared IntelliJ run configuration XML.
+// Package intellij adapts IntelliJ run configuration XML.
 package intellij
 
 import (
@@ -10,18 +10,34 @@ import (
 	"slices"
 	"strings"
 
+	"runs/internal/discovery"
 	"runs/internal/model"
 )
 
 func Decode(root, home, path string, data []byte) ([]model.RunSpec, *model.Diagnostic) {
-	configs, err := parse(data)
+	workspace := path == discovery.Workspace
+	configs, err := parse(data, workspace)
 	if err != nil {
 		d := model.Error("E_INVALID_XML", "Malformed or unsupported shared XML document.", "Use a ProjectRunConfigurationManager component with configuration elements.")
+		if workspace {
+			d = model.Error("E_INVALID_XML", "Malformed or unsupported private workspace.", "Check the project XML and its RunManager component.")
+		}
 		d.Source = path
 		return nil, &d
 	}
 	var specs []model.RunSpec
+	templates := map[string]bool{}
+	if workspace {
+		for _, n := range configs {
+			if n.attrs["default"] == "true" {
+				templates[n.attrs["type"]] = true
+			}
+		}
+	}
 	for i, n := range configs {
+		if workspace && n.attrs["default"] == "true" {
+			continue
+		}
 		a := adapter{home: home, seen: map[string]bool{}, reported: map[[3]string]bool{}}
 		a.ProjectRoot = root
 		a.Summary = model.Summary{
@@ -32,6 +48,13 @@ func Decode(root, home, path string, data []byte) ([]model.RunSpec, *model.Diagn
 		if !n.nonempty("name") || !n.nonempty("type") {
 			a.invalid("configuration", "Provide a display name and configuration type.")
 		}
+		if workspace {
+			a.Workspace = "saved"
+			if n.present("temporary") && a.boolean("temporary", n.attrs["temporary"]) {
+				a.Workspace = "temporary"
+			}
+			delete(n.attrs, "temporary")
+		}
 		switch a.Type {
 		case "Application":
 			a.Kind = "application"
@@ -39,12 +62,19 @@ func Decode(root, home, path string, data []byte) ([]model.RunSpec, *model.Diagn
 		case "SpringBootApplicationConfigurationType":
 			a.Kind = "spring_boot"
 			a.application(n, "Spring Boot", "SPRING_BOOT_MAIN_CLASS")
+		case "JUnit":
+			a.Kind = "junit"
+			a.JUnit = &model.JUnit{}
+			a.application(n, "JUnit", "MAIN_CLASS_NAME")
 		case "GradleRunConfiguration":
 			a.buildConfig(n, "gradle", "Gradle", "ExternalSystemSettings")
 		case "MavenRunConfiguration":
 			a.buildConfig(n, "maven", "Maven", "MavenSettings")
 		default:
-			a.block(model.Unsupported, "E_UNSUPPORTED_TYPE", "type", fmt.Sprintf("IntelliJ type %q cannot run here. Choose an Application, Spring Boot, Gradle or Maven configuration.", a.Type))
+			a.block(model.Unsupported, "E_UNSUPPORTED_TYPE", "type", fmt.Sprintf("IntelliJ type %q cannot run here. Choose an Application, Spring Boot, JUnit, Gradle or Maven configuration.", a.Type))
+		}
+		if templates[a.Type] && !a.seen["method"] {
+			a.block(model.Unsupported, "E_UNSUPPORTED_TEMPLATE", "method", "The private configuration may inherit before-launch tasks. Save an explicit version 2 task list in IntelliJ.")
 		}
 		specs = append(specs, a.RunSpec)
 	}
@@ -52,6 +82,7 @@ func Decode(root, home, path string, data []byte) ([]model.RunSpec, *model.Diagn
 }
 
 type adapter struct {
+	testPackage string
 	model.RunSpec
 	home     string
 	seen     map[string]bool
@@ -156,7 +187,7 @@ func (a *adapter) application(n *node, factory, mainField string) {
 	a.Application = app
 	var spring springOptions
 	if a.Kind == "spring_boot" {
-		app.SpringBoot = &model.SpringBoot{IncludeProvided: true, Optimize: true, JMX: true, Generated: []model.OptionSource{}}
+		app.SpringBoot = &model.SpringBoot{IncludeProvided: true, Generated: []model.OptionSource{}}
 	}
 	var jre string
 	var useJRE bool
@@ -196,11 +227,14 @@ func (a *adapter) application(n *node, factory, mainField string) {
 		case "method":
 			a.before(c)
 		case "option":
-			a.check(c, false, "name", "value")
 			key, v := c.attrs["name"], c.attrs["value"]
 			if !a.once("option." + key) {
 				continue
 			}
+			if a.JUnit != nil && a.junitOption(c) {
+				continue
+			}
+			a.check(c, false, "name", "value")
 			if app.SpringBoot != nil && a.springOption(c, &spring) {
 				continue
 			}
@@ -245,7 +279,9 @@ func (a *adapter) application(n *node, factory, mainField string) {
 			a.unsupported(c.name)
 		}
 	}
-	if macro.MatchString(app.MainClass) {
+	if a.JUnit != nil {
+		a.checkJUnit()
+	} else if macro.MatchString(app.MainClass) {
 		a.block(model.Unsupported, "E_UNKNOWN_MACRO", mainField, "Specify the literal JVM main class without macros.")
 	} else if !mainClass.MatchString(app.MainClass) {
 		a.invalid(mainField, "Set an explicit, fully qualified JVM main class.")

@@ -1,8 +1,6 @@
 package cli
 
 import (
-	"bytes"
-	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -12,8 +10,6 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-
-	"runs/internal/model"
 )
 
 func TestSelectorInventory(t *testing.T) {
@@ -127,35 +123,6 @@ func TestUntrustedRetry(t *testing.T) {
 	_, stderr = invoke(t, 6, "--root", root, "run", "0", "--", "--trust", "secret")
 	if strings.Contains(stderr, "secret") || !strings.Contains(stderr, "--trust immediately before --") {
 		t.Fatal(stderr)
-	}
-}
-
-func TestPicker(t *testing.T) {
-	var r inventory
-	for i := 0; i < 12; i++ {
-		r.Configurations = append(r.Configurations, model.Summary{Index: i, Name: fmt.Sprintf("Server %d", i), Source: "file.xml", Kind: "application", Status: model.Deferred})
-	}
-	for _, tc := range []struct{ command, input, action, index string }{
-		{"", "/sErVer 11\n0\np 11\n", "plan", "11"},
-		{"", "n\nb\nr 1\n", "run", "1"},
-		{"", "/none\n/\n0\n", "show", "0"},
-		{"show", "r 1\n2\n", "show", "2"},
-		{"run", "/server 5\n5\n", "run", "5"},
-		{"run", "q\n", "", ""},
-		{"show", "\n", "", ""},
-		{"", "/none\n", "", ""},
-	} {
-		in := strings.NewReader(tc.input)
-		var out bytes.Buffer
-		action, query, ok := choose(context.Background(), in, &out, r, tc.command)
-		if action != tc.action || query != tc.index || ok != (tc.action != "") || !strings.Contains(out.String(), "file.xml") || !strings.Contains(out.String(), "needs resolution") {
-			t.Errorf("%+v => %s %s %t %s", tc, action, query, ok, out.String())
-		}
-	}
-	in := strings.NewReader("0\nchild input")
-	choose(context.Background(), in, &bytes.Buffer{}, r, "run")
-	if in.Len() != len("child input") {
-		t.Fatal("menu consumed child stdin")
 	}
 }
 

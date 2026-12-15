@@ -36,6 +36,7 @@ gradle.projectsEvaluated {
     def project = root.project(request.path)
     def javaExt = project.extensions.getByType(JavaPluginExtension)
     def main = javaExt.sourceSets.getByName('main')
+    def selected = javaExt.sourceSets.getByName(request.sourceSet)
     def hasDependencies = {
         def configuration = project.configurations.findByName(it)
         configuration != null && !configuration.allDependencies.empty
@@ -57,20 +58,26 @@ gradle.projectsEvaluated {
     def application = project.extensions.findByName('application')
     def modular = {
         (application != null && application.mainModule.present) ||
-            !main.allJava.matching { include '**/module-info.java' }.empty ||
-            main.output.classesDirs.files.any { new File(it, 'module-info.class').isFile() }
+            [main, selected].any { source ->
+                !source.allJava.matching { include '**/module-info.java' }.empty ||
+                    source.output.classesDirs.files.any { new File(it, 'module-info.class').isFile() }
+            }
     }
-    def runtime = main.runtimeClasspath
+    def runtime = selected.runtimeClasspath
     def launcher = request.launcher ?
         project.extensions.getByType(JavaToolchainService).launcherFor(javaExt.toolchain) : null
     root.tasks.register(request.task) {
         if (request.build && !modular()) {
-            // Include the main classes/resources AND producers of dependent artifacts.
-            dependsOn(project.tasks.named(main.classesTaskName), runtime)
+            // Include classes/resources AND producers of dependent artifacts.
+            dependsOn(project.tasks.named(selected.classesTaskName), runtime)
         }
         doLast {
             if (modular()) {
                 send([error: 'jpms'])
+            } else if (request.testClass && !selected.output.classesDirs.files.any {
+                new File(it, request.testClass.replace('.', '/') + '.class').isFile()
+            }) {
+                send([error: 'testClass'])
             } else {
                 send([classpath: runtime.files.collect { it.absolutePath },
                       java: launcher == null ? '' : launcher.get().executablePath.asFile.absolutePath])

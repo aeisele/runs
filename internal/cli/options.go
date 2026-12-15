@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 
 	"runs/internal/planner"
@@ -13,6 +14,7 @@ import (
 type options struct {
 	command, target, root string
 	json, trust, help     bool
+	workspace             bool
 	overrides             planner.Overrides
 }
 
@@ -23,6 +25,8 @@ func parse(args []string) (options, error) {
 		args = args[:i]
 	}
 	o.json = slices.Contains(args, "--json")
+	var debug, noSuspend bool
+	port := 0
 	var argsAfterCommand []string
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
@@ -32,6 +36,21 @@ func parse(args []string) (options, error) {
 			o.help = true
 		case "--trust":
 			o.trust = true
+		case "--workspace":
+			o.workspace = true
+		case "--debug":
+			debug = true
+		case "--no-suspend":
+			noSuspend = true
+		case "--port":
+			i++
+			if i >= len(args) || port != 0 || strings.Trim(args[i], "0123456789") != "" {
+				return o, errors.New("Specify one --port between 1 and 65535.")
+			}
+			port, _ = strconv.Atoi(args[i])
+			if port < 1 || port > 65535 {
+				return o, errors.New("Specify one --port between 1 and 65535.")
+			}
 		case "--root", "--module", "--java-home":
 			i++
 			if i >= len(args) || args[i] == "" || strings.HasPrefix(args[i], "--") {
@@ -79,7 +98,7 @@ func parse(args []string) (options, error) {
 		return o, nil
 	}
 	switch o.command {
-	case "show", "plan", "run":
+	case "show", "plan", "run", "debug":
 		if len(argsAfterCommand) > 1 {
 			return o, fmt.Errorf("Choose one configuration. Quote names with spaces, for example %s.", example(o.command, `"My App"`))
 		}
@@ -99,14 +118,23 @@ func parse(args []string) (options, error) {
 			return o, errors.New("This command takes no configuration. Try runs show 0 to inspect one.")
 		}
 	}
-	if o.command == "run" && o.json {
-		return o, errors.New("run does not support --json. Use runs plan 0 --json for inspection.")
+	if debug && o.command != "plan" {
+		return o, errors.New("Use runs debug to launch or runs plan --debug to inspect.")
 	}
-	if o.command != "run" && o.overrides.Extra != nil {
-		return o, errors.New("Only run accepts arguments after --.")
+	if debug || o.command == "debug" {
+		o.overrides.Debug = planner.NewDebug(port, noSuspend)
+	} else if port != 0 || noSuspend {
+		return o, errors.New("--port and --no-suspend require debug or plan --debug.")
 	}
-	if o.command != "run" && o.command != "plan" && (o.overrides.Module != "" || o.overrides.JavaHome != "") {
-		return o, errors.New("Only plan and run accept --module or --java-home.")
+	launch := o.command == "run" || o.command == "debug"
+	if launch && o.json {
+		return o, errors.New("Run and debug do not support --json. Use runs plan 0 --json for inspection.")
+	}
+	if !launch && o.overrides.Extra != nil {
+		return o, errors.New("Only run and debug accept arguments after --.")
+	}
+	if !launch && o.command != "plan" && (o.overrides.Module != "" || o.overrides.JavaHome != "") {
+		return o, errors.New("Only plan, run and debug accept --module or --java-home.")
 	}
 	return o, nil
 }

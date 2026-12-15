@@ -19,7 +19,7 @@ type node struct {
 
 var invalidXML = errors.New("invalid or unsupported shared XML structure")
 
-func parse(data []byte) ([]*node, error) {
+func parse(data []byte, workspace bool) ([]*node, error) {
 	dec := xml.NewDecoder(bytes.NewReader(bytes.TrimPrefix(data, []byte("\xef\xbb\xbf"))))
 	document := new(node)
 	stack := []*node{document}
@@ -44,6 +44,15 @@ func parse(data []byte) ([]*node, error) {
 					return nil, invalidXML
 				}
 				n.attrs[a.Name.Local] = a.Value
+			}
+			// A workspace also holds editor state, local changes and other
+			// private data. Never retain their subtrees in the adapter.
+			if workspace && (len(stack) == 2 && (n.name != "component" || n.attrs["name"] != "RunManager") ||
+				len(stack) == 3 && n.name != "configuration") {
+				if err := dec.Skip(); err != nil {
+					return nil, invalidXML
+				}
+				continue
 			}
 			parent := stack[len(stack)-1]
 			parent.children = append(parent.children, n)
@@ -74,6 +83,15 @@ func parse(data []byte) ([]*node, error) {
 		return nil, invalidXML
 	}
 	root := document.children[0]
+	if workspace {
+		if root.name != "project" || len(root.children) > 1 {
+			return nil, invalidXML
+		}
+		if len(root.children) == 0 {
+			return nil, nil
+		}
+		return root.children[0].children, nil
+	}
 	if root.name == "configuration" {
 		return document.children, nil
 	}

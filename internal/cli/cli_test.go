@@ -59,7 +59,7 @@ func TestInventoryAndLookup(t *testing.T) {
 		{0, []string{"show", b}, []string{"demo.Main"}},
 		{3, []string{"show", "Duplicate"}, []string{"E_AMBIGUOUS_NAME", a, b}},
 		{3, []string{"show", "duplicate"}, []string{"E_CONFIG_NOT_FOUND"}},
-		{4, []string{"plan", "Tests"}, []string{"E_UNSUPPORTED_TYPE", `"blocked":true`}},
+		{4, []string{"plan", "Tests"}, []string{"E_UNSUPPORTED_JUNIT_SELECTOR", `"blocked":true`}},
 		{2, []string{"show"}, []string{"E_USAGE"}},
 		{2, []string{"run", "Tests", "--trust"}, []string{"E_USAGE"}},
 		{2, []string{"list", "--unknown"}, []string{"E_USAGE"}},

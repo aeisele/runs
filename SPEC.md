@@ -107,8 +107,9 @@ long lists. Left, Right and Tab change action in the bare picker.
 Enter confirms, / edits a live name filter, Escape backs out
 and Ctrl-C cancels. Allow number jumps. Display shortcuts,
 the selected source and blockers, and whether Run needs trust.
-Handle resizing. Keep a plain numbered fallback for dumb
-terminals or unavailable console modes.
+Handle resizing. Dumb terminals and unavailable console
+modes cannot draw the picker. Treat them like redirected
+streams and require an explicit selector.
 
 Keep prompts on stderr and preserve child stdin and stdout.
 Restore terminal modes, screen and cursor on exit, including
@@ -425,9 +426,14 @@ when translating Spring options into JVM arguments.
 - Show the source of each generated JVM option in inspection
   and planning. Redact sensitive values in all representations,
   including generated arguments and diagnostics.
+- Validate but do not translate `ENABLE_JMX_AGENT` and
+  `ENABLE_LAUNCH_OPTIMIZATION`. They serve IntelliJ's own
+  tooling, the Actuator tab and faster IDE restarts. Their
+  flags expose management endpoints, disable bytecode
+  verification and warn on current JDKs.
 
 Verify execution-relevant defaults such as provided-scope
-dependencies, launch optimization and JMX against fixtures.
+dependencies against fixtures.
 If a setting, default or conflicting override cannot be
 reproduced faithfully, block execution with a diagnostic
 that names the field and explains how to resolve it.

@@ -20,6 +20,7 @@ import (
 )
 
 type inventory struct {
+	workspace      bool
 	SchemaVersion  int                `json:"schemaVersion"`
 	Root           string             `json:"root"`
 	Platform       string             `json:"platform,omitempty"`
@@ -28,12 +29,12 @@ type inventory struct {
 	Diagnostics    []model.Diagnostic `json:"diagnostics"`
 }
 
-func scan(root string) (inventory, []model.RunSpec) {
-	report := inventory{SchemaVersion: 1, Root: root, Configurations: []model.Summary{}}
+func scan(root string, workspace bool) (inventory, []model.RunSpec) {
+	report := inventory{SchemaVersion: 1, Root: root, Configurations: []model.Summary{}, workspace: workspace}
 	home, _ := os.UserHomeDir()
 	var specs []model.RunSpec
 	var problems []model.Diagnostic
-	report.Diagnostics = discovery.Scan(root, func(path string, data []byte) {
+	report.Diagnostics = discovery.Scan(root, workspace, func(path string, data []byte) {
 		items, d := intellij.Decode(root, home, path, data)
 		if d != nil {
 			problems = append(problems, *d)
@@ -89,21 +90,25 @@ func Main(ctx context.Context, args []string, stdin io.Reader, out, stderr io.Wr
 		fmt.Fprint(out, completionScripts[o.target])
 		return 0
 	}
-	pick := o.target == "" && (o.command == "" || o.command == "show" || o.command == "run")
-	missing := o.command == "plan" && o.target == ""
-	if missing || (pick && (o.json || !terminal(stdin) || !terminal(out) || !terminal(stderr))) {
+	pick := o.target == "" && (o.command == "" || o.command == "show" || o.command == "run" || o.command == "debug")
+	needSelector := func() int {
 		message := "Specify a command."
 		if o.command != "" {
 			message = missingSelector(o.command)
 		}
 		return fail(2, model.Error("E_USAGE", message, usageHint(o.command)))
 	}
+	// The picker needs all three streams on a terminal that can draw a screen.
+	interactive := !o.json && terminal(stdin) && terminal(out) && terminal(stderr) && os.Getenv("TERM") != "dumb"
+	if (o.command == "plan" && o.target == "") || (pick && !interactive) {
+		return needSelector()
+	}
 
-	root, err := discovery.Root(".", o.root)
+	root, err := discovery.Root(".", o.root, o.workspace)
 	if err != nil {
 		return fail(1, model.Error("E_ROOT_NOT_FOUND", "No accessible project root.", "Specify --root with a project directory."))
 	}
-	report, specs := scan(root)
+	report, specs := scan(root, o.workspace)
 	if o.command == "list" || o.command == "doctor" {
 		if o.command == "doctor" {
 			report.Platform = runtime.GOOS + "/" + runtime.GOARCH
@@ -120,13 +125,20 @@ func Main(ctx context.Context, args []string, stdin io.Reader, out, stderr io.Wr
 	if pick {
 		diagnostics(stderr, report.Diagnostics)
 		if len(specs) == 0 {
-			return fail(3, model.Error("E_CONFIG_NOT_FOUND", "No shared configurations found.", emptyHint))
+			return fail(3, model.Error("E_CONFIG_NOT_FOUND", report.emptyMessage(), emptyHint))
 		}
-		command, selector, ok := choose(ctx, stdin, stderr, report, o.command)
+		term := openScreen(stdin.(*os.File), stderr.(*os.File))
+		if term == nil {
+			return needSelector()
+		}
+		command, selector, ok := pickConfiguration(ctx, term, stderr, report, specs, o)
 		if !ok {
 			return 0
 		}
 		o.command, o.target = command, selector
+		if command == "debug" && o.overrides.Debug == nil {
+			o.overrides.Debug = planner.NewDebug(0, false)
+		}
 	}
 	spec, d := discovery.Lookup(specs, o.target)
 	if d != nil {
@@ -185,7 +197,7 @@ func Main(ctx context.Context, args []string, stdin io.Reader, out, stderr io.Wr
 	if plan.ExitCode == 2 {
 		return fail(2, plan.Diagnostics...)
 	}
-	if o.command != "run" || !o.trust {
+	if !o.trust {
 		message := fmt.Sprintf("Selected [%d] %q. Running it can execute arbitrary repository code.", spec.Index, spec.Name)
 		d := model.Error("E_TRUST_REQUIRED", message, retryHint(o, os.Args[0]))
 		return fail(6, append([]model.Diagnostic{d}, plan.Diagnostics...)...)
@@ -204,15 +216,7 @@ func Main(ctx context.Context, args []string, stdin io.Reader, out, stderr io.Wr
 		return code
 	}
 	if slices.Contains(plan.App.Defaulted, "buildBeforeLaunch") {
-		fmt.Fprintln(stderr, "No before-launch list specified. Using the standard Application Make default. Private IDE templates are unavailable.")
-	}
-	if boot := plan.App.SpringBoot; boot != nil {
-		if boot.Optimize {
-			fmt.Fprintln(stderr, "Spring Boot launch optimization sets -noverify and -XX:TieredStopAtLevel=1.")
-		}
-		if boot.JMX {
-			fmt.Fprintln(stderr, "Spring Boot enables the local JMX agent and exposes management endpoints to it.")
-		}
+		fmt.Fprintln(stderr, "No before-launch list specified. Using the standard Make default.")
 	}
 	rt, d := gradle.Resolve(ctx, plan, stderr)
 	if d != nil {
@@ -221,7 +225,15 @@ func Main(ctx context.Context, args []string, stdin io.Reader, out, stderr io.Wr
 		}
 		return fail(5, *d)
 	}
-	code, d := process.Launch(ctx, rt, *plan.App, stdin, out, stderr)
+	if debug := plan.Debug; debug != nil {
+		fmt.Fprintf(stderr, "Starting JVM with JDWP on %s (suspend=%t). Attach locally with jdb -attach %s.\n", debug.Address, debug.Suspend, debug.Address)
+	}
+	var code int
+	if plan.JUnit != nil {
+		code, d = process.LaunchJUnit(ctx, rt, *plan.App, *plan.JUnit, stdin, out, stderr)
+	} else {
+		code, d = process.Launch(ctx, rt, *plan.App, stdin, out, stderr)
+	}
 	if d != nil {
 		return fail(code, *d)
 	}
@@ -247,6 +259,14 @@ func diagnostics(w io.Writer, ds []model.Diagnostic) {
 	}
 }
 
+func (r inventory) emptyMessage() string {
+	kind := "shared"
+	if r.workspace {
+		kind = "shared or private"
+	}
+	return fmt.Sprintf("No %s configurations found in %s.", kind, display(r.Root))
+}
+
 func (r inventory) print(out, stderr io.Writer) {
 	if t := r.Tools; t != nil {
 		fmt.Fprintln(out, display(r.Root), r.Platform)
@@ -255,10 +275,14 @@ func (r inventory) print(out, stderr io.Writer) {
 		fmt.Fprintf(out, "Maven wrapper %q usable=%t  PATH %q\n", t.Maven.Wrapper, t.Maven.WrapperUsable, t.Maven.Installed)
 	}
 	if len(r.Configurations) == 0 {
-		fmt.Fprintf(out, "No shared configurations found in %s.\n%s\n", display(r.Root), emptyHint)
+		fmt.Fprintln(out, r.emptyMessage()+"\n"+emptyHint)
 	} else {
-		table(out, r.Configurations, false)
-		fmt.Fprintln(out, "\nTry runs show 0 or runs plan 0. Numbers may change. Use full IDs in scripts.")
+		table(out, r.Configurations)
+		suffix := ""
+		if r.workspace {
+			suffix = " --workspace"
+		}
+		fmt.Fprintf(out, "\nTry runs show 0%s or runs plan 0%s. Numbers may change. Use full IDs in scripts.\n", suffix, suffix)
 	}
 	for _, s := range r.Configurations {
 		diagnostics(stderr, s.Diagnostics)

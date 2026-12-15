@@ -37,8 +37,24 @@ type Summary struct {
 	Format      string       `json:"format"`
 	Type        string       `json:"type"`
 	Source      string       `json:"source"`
+	Workspace   string       `json:"workspace,omitempty"`
+	JUnit       *JUnit       `json:"junit,omitempty"`
 	Status      string       `json:"status"`
 	Diagnostics []Diagnostic `json:"diagnostics"`
+}
+
+type JUnit struct {
+	Selector string `json:"selector"`
+	Class    string `json:"class"`
+	Method   string `json:"method,omitempty"`
+	Module   string `json:"module,omitempty"`
+}
+
+func (j JUnit) Target() string {
+	if j.Selector == "method" {
+		return j.Class + "#" + j.Method
+	}
+	return j.Class
 }
 
 type RunSpec struct {
@@ -92,7 +108,7 @@ type JDK struct {
 }
 
 type Application struct {
-	MainClass   string      `json:"mainClass"`
+	MainClass   string      `json:"mainClass,omitempty"`
 	Module      string      `json:"module,omitempty"`
 	VMArgs      Arguments   `json:"vmArgs"`
 	ProgramArgs Arguments   `json:"programArgs"`
@@ -109,8 +125,6 @@ type Application struct {
 // behind the same redaction boundary as user-supplied VM arguments.
 type SpringBoot struct {
 	IncludeProvided bool           `json:"includeProvidedScope"`
-	Optimize        bool           `json:"launchOptimization"`
-	JMX             bool           `json:"jmxAgent"`
 	Generated       []OptionSource `json:"generatedVmOptions"`
 }
 

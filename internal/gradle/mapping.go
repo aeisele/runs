@@ -17,7 +17,7 @@ type project struct {
 
 // Generate candidate names from the graph. Never split the IntelliJ name:
 // a dot or even the suffix ".main" can be part of a Gradle project name.
-func selectProject(projects []project, module, override string) (string, *model.Diagnostic) {
+func selectProject(projects []project, module, override, sourceSet string) (string, *model.Diagnostic) {
 	var root string
 	seen := map[string]bool{}
 	for _, p := range projects {
@@ -33,9 +33,9 @@ func selectProject(projects []project, module, override string) (string, *model.
 		return "", probeFailure()
 	}
 	var matches, available []string
-	nonMain := false
+	otherSet := false
 	for _, p := range projects {
-		if !slices.Contains(p.SourceSets, "main") {
+		if !slices.Contains(p.SourceSets, sourceSet) {
 			continue
 		}
 		available = append(available, p.Path)
@@ -50,25 +50,25 @@ func selectProject(projects []project, module, override string) (string, *model.
 			qualified += strings.ReplaceAll(p.Path, ":", ".")
 		}
 		// A project called "root.test" can collide with root's test source
-		// set. Treat this as ambiguous even if only one main set matches.
+		// set. Treat this as ambiguous even if only one desired set matches.
 		for _, set := range p.SourceSets {
-			if set != "main" && (module == p.Name+"."+set || module == qualified+"."+set) {
-				nonMain = true
+			if set != sourceSet && (module == p.Name+"."+set || module == qualified+"."+set) {
+				otherSet = true
 			}
 		}
-		if module == "" || module == p.Name || module == p.Name+".main" || module == qualified || module == qualified+".main" {
+		if module == "" || module == p.Name || module == p.Name+"."+sourceSet || module == qualified || module == qualified+"."+sourceSet {
 			matches = append(matches, p.Path)
 		}
 	}
-	if len(matches) == 1 && !nonMain {
+	if len(matches) == 1 && !otherSet {
 		return matches[0], nil
 	}
-	d := model.Error("E_MODULE_NOT_FOUND", "No matching Gradle main source set.", "Check the configured module or select a Gradle project with --module.")
+	d := model.Error("E_MODULE_NOT_FOUND", "No matching Gradle "+sourceSet+" source set.", "Check the configured module or select a Gradle project with --module.")
 	d.Candidates = available
-	if nonMain && len(matches) == 0 {
-		d = model.Error("E_UNSUPPORTED_SOURCE_SET", "The configured module selects a non-main source set.", "Select a main source set or use --module to explicitly select a Gradle project's main set.")
+	if otherSet && len(matches) == 0 {
+		d = model.Error("E_UNSUPPORTED_SOURCE_SET", "The configured module selects a different source set from "+sourceSet+".", "Select a "+sourceSet+" source set or use --module to select a Gradle project.")
 		d.Candidates = available
-	} else if len(matches) > 1 || nonMain {
+	} else if len(matches) > 1 || otherSet {
 		d = model.Error("E_MODULE_AMBIGUOUS", "Several Gradle project or source set names match.", "Use --module with one of the Gradle project paths.")
 		d.Candidates = matches
 	}

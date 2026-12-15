@@ -24,8 +24,8 @@ func TestSpringDefaults(t *testing.T) {
 		s := decodeBoot(t, field)
 		app := s.Application
 		if s.Status != model.Deferred || s.Kind != "spring_boot" || app.MainClass != "example.ServerKt" ||
-			!app.SpringBoot.IncludeProvided || !app.SpringBoot.JMX || !app.SpringBoot.Optimize ||
-			!slices.Equal(app.VMArgs, []string{"-XX:TieredStopAtLevel=1", "-noverify", "-Dcom.sun.management.jmxremote", "-Dspring.jmx.enabled=true", "-DSpring.liveBeansView.mbeanDomain", "-Dspring.application.admin.enabled=true", "-Dmanagement.endpoints.jmx.exposure.include=*"}) {
+			!app.SpringBoot.IncludeProvided || len(app.VMArgs) != 0 || len(app.SpringBoot.Generated) != 0 ||
+			!slices.Contains(app.Defaulted, "INCLUDE_PROVIDED_SCOPE") {
 			t.Fatalf("unexpected defaults: %+v %+v", app, s.Diagnostics)
 		}
 	}
@@ -59,7 +59,8 @@ func TestSpringProperties(t *testing.T) {
 func TestSpringBlockers(t *testing.T) {
 	for _, field := range []string{
 		`<option name="VM_PARAMETERS" value="-Dspring.profiles.active=two"/><option name="ACTIVE_PROFILES" value="one"/>`,
-		`<option name="VM_PARAMETERS" value="-Dspring.jmx.enabled=false"/>`,
+		`<option name="VM_PARAMETERS" value="-Ddebug"/><option name="DEBUG_MODE" value="true"/>`,
+		`<option name="ENABLE_JMX_AGENT" value="yes"/>`,
 		`<option name="ENABLE_LAUNCH_OPTIMIZATION" value="sometimes"/>`,
 		`<option name="ACTIVE_PROFILES" value="$UNKNOWN$"/>`,
 		`<option name="MAIN_CLASS_NAME" value="Other"/>`,

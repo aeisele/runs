@@ -19,6 +19,8 @@ import (
 var script []byte
 
 type request struct {
+	SourceSet       string `json:"sourceSet"`
+	TestClass       string `json:"testClass,omitempty"`
 	Root            string `json:"root"`
 	Task            string `json:"task"`
 	Path            string `json:"path"`
@@ -59,6 +61,11 @@ func Resolve(ctx context.Context, p planner.Plan, log io.Writer) (Runtime, *mode
 		return Runtime{}, probeFailure()
 	}
 	req := request{Root: p.Root, Task: filepath.Base(dir), Build: p.App.Build, Launcher: p.Java == ""}
+	req.SourceSet = "main"
+	if p.JUnit != nil {
+		req.SourceSet = "test"
+		req.TestClass = p.JUnit.Class
+	}
 	req.IncludeProvided = p.App.SpringBoot != nil && p.App.SpringBoot.IncludeProvided
 
 	probe := func() (response, *model.Diagnostic) {
@@ -91,7 +98,10 @@ func Resolve(ctx context.Context, p planner.Plan, log io.Writer) (Runtime, *mode
 			d := model.Error("E_UNSUPPORTED_BUILD", "Composite builds or a different Gradle root are unsupported.", "Select a standalone Gradle root with --root.")
 			return response{}, &d
 		case "jpms":
-			d := model.Error("E_UNSUPPORTED_MODULE_PATH", "JPMS launches are unsupported.", "Select a non-modular JVM main source set.")
+			d := model.Error("E_UNSUPPORTED_MODULE_PATH", "JPMS launches are unsupported.", "Select a non-modular JVM source set.")
+			return response{}, &d
+		case "testClass":
+			d := model.Error("E_JUNIT_NO_MATCH", "The selected JUnit class was not found in the Gradle test outputs.", "Check MAIN_CLASS_NAME and the test module, or enable Make to compile tests.")
 			return response{}, &d
 		case "provided":
 			d := model.Error("E_UNSUPPORTED_PROVIDED_SCOPE", "Spring Boot requests provided dependencies beyond the verified runtime classpath.", "Disable INCLUDE_PROVIDED_SCOPE or make the required dependencies part of Gradle's main runtime.")
@@ -109,7 +119,7 @@ func Resolve(ctx context.Context, p planner.Plan, log io.Writer) (Runtime, *mode
 	if problem != nil {
 		return Runtime{}, problem
 	}
-	req.Path, problem = selectProject(graph.Projects, p.App.Module, p.ProjectPath)
+	req.Path, problem = selectProject(graph.Projects, p.App.Module, p.ProjectPath, req.SourceSet)
 	if problem != nil {
 		return Runtime{}, problem
 	}

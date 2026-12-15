@@ -26,13 +26,13 @@ func TestRoot(t *testing.T) {
 		} else if err := os.WriteFile(path, nil, 0644); err != nil {
 			t.Fatal(err)
 		}
-		if got, err := Root(start, ""); err != nil || got != inner {
+		if got, err := Root(start, "", false); err != nil || got != inner {
 			t.Errorf("%s: %q, %v", name, got, err)
 		}
-		if got, err := Root(start, parent); err != nil || got != parent {
+		if got, err := Root(start, parent, false); err != nil || got != parent {
 			t.Errorf("override: %q, %v", got, err)
 		}
-		if _, err := Root(start, filepath.Join(parent, "missing")); err == nil {
+		if _, err := Root(start, filepath.Join(parent, "missing"), false); err == nil {
 			t.Error("accepted missing root")
 		}
 	}
@@ -71,8 +71,44 @@ func TestBoundedSharedFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	var visited []string
-	ds := Scan(root, func(path string, data []byte) { visited = append(visited, path) })
+	ds := Scan(root, false, func(path string, data []byte) { visited = append(visited, path) })
 	if len(visited) != 1 || visited[0] != ".run/app.run.xml" || len(ds) != 4 {
 		t.Fatalf("%v, %+v", visited, ds)
+	}
+}
+
+func TestWorkspaceOnlyMarkerAndSymlinks(t *testing.T) {
+	parent := t.TempDir()
+	inner := filepath.Join(parent, "nested")
+	for _, dir := range []string{filepath.Join(parent, ".git"), filepath.Join(inner, ".idea")} {
+		if err := os.MkdirAll(dir, 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	file := filepath.Join(inner, Workspace)
+	if err := os.WriteFile(file, []byte("<project/>"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	for _, include := range []bool{false, true} {
+		root, err := Root(inner, "", include)
+		if err != nil || include && root != inner || !include && root != parent {
+			t.Fatal(root, err)
+		}
+	}
+	if runtime.GOOS == "windows" {
+		return
+	}
+	if err := os.Rename(file, file+".real"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(file+".real", file); err != nil {
+		t.Fatal(err)
+	}
+	visit := func(path string, data []byte) { t.Fatal("read symlinked workspace", path) }
+	if ds := Scan(inner, false, visit); len(ds) != 0 {
+		t.Fatal(ds)
+	}
+	if ds := Scan(inner, true, visit); len(ds) != 1 || ds[0].Source != Workspace {
+		t.Fatal(ds)
 	}
 }

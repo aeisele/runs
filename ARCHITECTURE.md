@@ -165,7 +165,8 @@ path with the original invocation's trust flag.
 Use an alternate terminal screen on stderr with a pure selection
 model and bounded rendering. Platform adapters read individual
 keys without buffering the child's input. Restore original modes
-before returning a selection. Retain the line picker as a fallback.
+before returning a selection. Without a usable screen, require
+an explicit selector as for redirected streams.
 
 Pass workspace opt-in through root detection, discovery and
 completion. Decode only RunManager configurations, carry source

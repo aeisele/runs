@@ -14,7 +14,7 @@ import (
 	"runs/internal/model"
 )
 
-const emptyHint = "Check .run/*.run.xml and .idea/runConfigurations/*.xml or select a project with --root. Private workspace.xml entries are excluded."
+const emptyHint = "Check .run/*.run.xml and .idea/runConfigurations/*.xml or select a project with --root. Use --workspace for private configurations."
 
 // Keep untrusted names, paths and diagnostics on one line in the terminal.
 func display(s string) string {
@@ -30,6 +30,8 @@ func kind(s model.Summary) string {
 		return "Application"
 	case "spring_boot":
 		return "Spring Boot"
+	case "junit":
+		return "JUnit"
 	case "gradle":
 		return "Gradle"
 	case "maven":
@@ -42,6 +44,12 @@ func kind(s model.Summary) string {
 func heading(w io.Writer, s model.Summary, status string) {
 	fmt.Fprintf(w, "[%d] %s  ·  %s  ·  %s\n", s.Index, display(s.Name), kind(s), strings.ReplaceAll(status, "_", " "))
 	detail(w, "Full ID", s.ID)
+	if s.JUnit != nil {
+		detail(w, "JUnit "+s.JUnit.Selector, s.JUnit.Target())
+	}
+	if s.Workspace != "" {
+		detail(w, "Workspace", "private, "+s.Workspace)
+	}
 }
 
 func detail(w io.Writer, label, value string) {
@@ -63,7 +71,9 @@ func application(w io.Writer, app *model.Application) {
 	if app == nil {
 		return
 	}
-	detail(w, "Main class", app.MainClass)
+	if app.MainClass != "" {
+		detail(w, "Main class", app.MainClass)
+	}
 	if app.Module != "" {
 		detail(w, "Module", app.Module)
 	}
@@ -87,7 +97,7 @@ func application(w io.Writer, app *model.Application) {
 	var generated []model.OptionSource
 	if boot != nil {
 		generated = boot.Generated
-		detail(w, "Spring Boot", fmt.Sprintf("provided scope=%t, JMX=%t, optimization=%t", boot.IncludeProvided, boot.JMX, boot.Optimize))
+		detail(w, "Spring Boot", fmt.Sprintf("provided scope=%t", boot.IncludeProvided))
 	}
 	for i, arg := range app.VMArgs.Redacted() {
 		value := fmt.Sprintf("%q", arg)
@@ -102,19 +112,21 @@ func application(w io.Writer, app *model.Application) {
 	}
 }
 
-func table(w io.Writer, rows []model.Summary, menu bool) {
+func table(w io.Writer, rows []model.Summary) {
 	t := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
-	last := "Full ID"
-	if menu {
-		last = "Source"
-	}
-	fmt.Fprintln(t, "#\tName\tKind\tStatus\t"+last)
+	fmt.Fprintln(t, "#\tName\tKind\tStatus\tFull ID")
 	for _, s := range rows {
 		source := s.ID
-		if menu {
-			source = s.Source
-		}
 		status := strings.ReplaceAll(s.Status, "_", " ")
+		if s.Workspace != "" {
+			source += " (private, " + s.Workspace + ")"
+		}
+		if s.JUnit != nil {
+			source += "  " + s.JUnit.Target()
+			if s.JUnit.Module != "" {
+				source += "  [" + s.JUnit.Module + "]"
+			}
+		}
 		if len(s.Diagnostics) > 0 && s.Diagnostics[0].Field != "" {
 			status += " (" + s.Diagnostics[0].Field + ")"
 		}
@@ -134,7 +146,22 @@ func retryHint(o options, executable string) string {
 	if base == "runs" || runtime.GOOS == "windows" && strings.EqualFold(base, "runs.exe") {
 		exe = executable
 	}
-	words := []string{exe, "run", o.target, "--trust"}
+	verb := "run"
+	if o.command == "debug" {
+		verb = "debug"
+	}
+	words := []string{exe, verb, o.target, "--trust"}
+	if o.workspace {
+		words = append(words, "--workspace")
+	}
+	if d := o.overrides.Debug; d != nil {
+		if d.Address != "127.0.0.1:5005" {
+			words = append(words, "--port", strings.TrimPrefix(d.Address, "127.0.0.1:"))
+		}
+		if !d.Suspend {
+			words = append(words, "--no-suspend")
+		}
+	}
 	if o.root != "" {
 		words = append(words, "--root", o.root)
 	}
