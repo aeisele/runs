@@ -22,3 +22,35 @@ func TestRedactionPreservesLaunchValues(t *testing.T) {
 		t.Fatal("inspection mutated launch values")
 	}
 }
+
+func TestEmbeddedCredentials(t *testing.T) {
+	args := Arguments{
+		"-Dspring.datasource.url=jdbc:postgresql://db/app?user=test&password=hidden",
+		"--endpoint=https://user:hidden@example.org/path",
+		"https://user:hidden@example.org/path",
+		"-Dspring.application.json={\"nested\":\"hidden\"}",
+		"-Daws.secret-access-key=hidden",
+		"--passphrase", "hidden",
+		"-Dspring.profiles.active=dev,local",
+	}
+	data, err := json.Marshal(args)
+	if err != nil || strings.Contains(string(data), "hidden") || !strings.Contains(string(data), "dev,local") {
+		t.Fatal("credential masking or profile display failed")
+	}
+}
+
+func TestBuildSecretsAcrossFields(t *testing.T) {
+	for _, b := range []BuildInvocation{
+		{Tool: "gradle", Tasks: Arguments{"record", "--token"}, Options: Arguments{"hidden", "--quiet"}},
+		{Tool: "maven", Options: Arguments{"--password"}, Goals: Arguments{"hidden", "validate"}},
+	} {
+		original := b.Args()
+		data, err := json.Marshal(b)
+		if err != nil || strings.Contains(string(data), "hidden") || !strings.Contains(string(data), "redacted") {
+			t.Fatal("sensitive value crossed a JSON field boundary")
+		}
+		if !slices.Equal(original, b.Args()) {
+			t.Fatal("redaction mutated invocation")
+		}
+	}
+}

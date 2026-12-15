@@ -36,12 +36,19 @@ gradle.projectsEvaluated {
     def project = root.project(request.path)
     def javaExt = project.extensions.getByType(JavaPluginExtension)
     def main = javaExt.sourceSets.getByName('main')
-    // Gradle compile-only and WAR provided dependencies cannot in general
-    // be merged into runtimeClasspath in IntelliJ order.
-    if (request.includeProvided && [main.compileOnlyConfigurationName, 'providedCompile', 'providedRuntime'].any {
+    def hasDependencies = {
         def configuration = project.configurations.findByName(it)
         configuration != null && !configuration.allDependencies.empty
-    }) {
+    }
+    // WAR provided dependencies can already be present on runtimeClasspath.
+    // Removing them may also drop transitive dependencies required at runtime.
+    if (['providedCompile', 'providedRuntime'].any(hasDependencies)) {
+        root.tasks.register(request.task) {
+            doLast { send([error: 'warProvided']) }
+        }
+        return
+    }
+    if (request.includeProvided && hasDependencies(main.compileOnlyConfigurationName)) {
         root.tasks.register(request.task) {
             doLast { send([error: 'provided']) }
         }

@@ -69,6 +69,21 @@ func (b BuildInvocation) Args() Arguments {
 	return append(args, b.Goals...)
 }
 
+// A sensitive flag and its value can straddle two XML fields. Mask the
+// assembled command before restoring the separate fields shown by show.
+func (b BuildInvocation) MarshalJSON() ([]byte, error) {
+	args := b.Args().Redacted()
+	if b.Tool == "gradle" {
+		b.Tasks = args[:len(b.Tasks)]
+		b.Options = args[len(b.Tasks):]
+	} else {
+		b.Options = args[:len(b.Options)]
+		b.Goals = args[len(args)-len(b.Goals):]
+	}
+	type view BuildInvocation
+	return json.Marshal(view(b))
+}
+
 type JDK struct {
 	Source   string `json:"source"`
 	Home     string `json:"home,omitempty"`
@@ -117,14 +132,23 @@ func (e Environment) MarshalJSON() ([]byte, error) {
 
 type Arguments []string
 
-var sensitiveKey = regexp.MustCompile(`(?i)(password|passwd|secret|token|api[._-]?key|authorization|credential[s]?)$`)
+var sensitiveKey = regexp.MustCompile(`(?i)(password|passwd|passphrase|secret|token|(api|access|private)[._-]?key|authorization|credentials?|spring\.application\.json)(\[\d+\])?$`)
+var embeddedSecret = regexp.MustCompile(`(?i)(://[^\s/@]+@|[?&;](password|passwd|secret|token|access_token|api[._-]?key)=)`)
 
 // Inspection retains the argument boundaries. Only the original array is
 // passed to Java. Arbitrary positional secrets cannot be identified reliably.
 func (a Arguments) Redacted() []string {
 	out := slices.Clone([]string(a))
 	for i := 0; i < len(out); i++ {
-		key, _, assigned := strings.Cut(out[i], "=")
+		key, value, assigned := strings.Cut(out[i], "=")
+		if embeddedSecret.MatchString(key) {
+			out[i] = "<redacted>"
+			continue
+		}
+		if assigned && embeddedSecret.MatchString(value) {
+			out[i] = key + "=<redacted>"
+			continue
+		}
 		if !sensitiveKey.MatchString(key) {
 			continue
 		}

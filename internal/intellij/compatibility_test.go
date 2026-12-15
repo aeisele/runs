@@ -1,10 +1,11 @@
 package intellij
 
 import (
-	"runs/internal/model"
 	"slices"
 	"strings"
 	"testing"
+
+	"runs/internal/model"
 )
 
 func TestEditorAndCoverageMetadata(t *testing.T) {

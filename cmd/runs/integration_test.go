@@ -128,6 +128,13 @@ func TestSpringBoot(t *testing.T) {
 	if !strings.Contains(stderr, "E_UNSUPPORTED_PROVIDED_SCOPE") {
 		t.Fatal(stderr)
 	}
+	// A WAR puts providedRuntime on the Gradle runtime classpath even
+	// when the IntelliJ configuration explicitly excludes provided scope.
+	f.write(t, "build.gradle", "plugins { id 'war' }\ndependencies { providedRuntime files('provided.jar') }\n")
+	_, stderr = f.cli(t, 4, "run", "Profiles", "--trust")
+	if !strings.Contains(stderr, "E_UNSUPPORTED_PROVIDED_SCOPE") || !strings.Contains(stderr, "providedRuntime") {
+		t.Fatal(stderr)
+	}
 }
 
 func TestBuildWrappers(t *testing.T) {

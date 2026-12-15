@@ -97,6 +97,10 @@ func Resolve(ctx context.Context, p planner.Plan, log io.Writer) (Runtime, *mode
 			d := model.Error("E_UNSUPPORTED_PROVIDED_SCOPE", "Spring Boot requests provided dependencies beyond the verified runtime classpath.", "Disable INCLUDE_PROVIDED_SCOPE or make the required dependencies part of Gradle's main runtime.")
 			d.Field = "INCLUDE_PROVIDED_SCOPE"
 			return response{}, &d
+		case "warProvided":
+			d := model.Error("E_UNSUPPORTED_PROVIDED_SCOPE", "Gradle WAR provided dependencies cannot be mapped reliably to the IntelliJ runtime classpath.", "Use a conventional JVM main source set without providedCompile or providedRuntime dependencies, or launch in IntelliJ.")
+			d.Field = "INCLUDE_PROVIDED_SCOPE"
+			return response{}, &d
 		default:
 			return response{}, probeFailure()
 		}
