@@ -59,19 +59,41 @@ func expand(value, root, home string) (string, bool) {
 	return result, ok
 }
 
-// Accept self-contained options. Never let a launcher option, classpath
-// override or @file consume the planned -cp or replace the main class.
-func supportedVM(arg string) bool {
-	switch arg {
-	case "-ea", "-da", "-esa", "-dsa", "-enableassertions", "-disableassertions", "-enablesystemassertions", "-disablesystemassertions", "-verbose", "-server", "-client", "--enable-preview":
+// Options whose value follows as a separate token. Each keeps the planned
+// classpath launch intact. Other separate-value options select a jar, module,
+// module path or source file, and therefore conflict with -cp and the main class.
+var vmValueOptions = map[string]bool{
+	"--add-opens": true, "--add-exports": true, "--add-reads": true,
+	"--add-modules": true, "--enable-native-access": true, "--limit-modules": true,
+}
+
+// launchConflict reports a JVM option that replaces the planned classpath,
+// main class or launch mode, or a bare word that java would take as the main
+// class. Every other option passes through to java unchanged.
+func launchConflict(arg string) bool {
+	key, _, _ := strings.Cut(arg, "=")
+	switch key {
+	case "-cp", "-classpath", "--class-path", "-p", "--module-path", "--upgrade-module-path",
+		"--patch-module", "-m", "--module", "-jar", "--source", "-d", "--describe-module",
+		"--list-modules", "--validate-modules", "--dry-run", "-version", "--version",
+		"-showversion", "--show-version", "-help", "-h", "-?", "--help", "-X", "--help-extra",
+		"-Djava.class.path":
 		return true
 	}
-	key, _, _ := strings.Cut(arg, "=")
-	if key == "-Djava.class.path" || strings.HasPrefix(key, "-Djdk.module.") || strings.HasPrefix(key, "-Xbootclasspath") {
-		return false
-	}
-	for _, prefix := range []string{"-D", "-X", "-ea:", "-da:", "-verbose:", "-javaagent:", "-agentlib:", "-agentpath:"} {
-		if strings.HasPrefix(arg, prefix) && len(arg) > len(prefix) {
+	return !strings.HasPrefix(arg, "-") || strings.HasPrefix(key, "-Djdk.module.") ||
+		strings.HasPrefix(arg, "-Xbootclasspath") || strings.HasPrefix(arg, "-splash:")
+}
+
+// vmConflict checks a complete VM_PARAMETERS array. A trailing option
+// without its value would consume the planned -cp.
+func vmConflict(args []string) bool {
+	for i := 0; i < len(args); i++ {
+		if vmValueOptions[args[i]] {
+			i++
+			if i == len(args) || strings.HasPrefix(args[i], "-") {
+				return true
+			}
+		} else if launchConflict(args[i]) {
 			return true
 		}
 	}

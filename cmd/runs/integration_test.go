@@ -123,10 +123,20 @@ func TestSpringBoot(t *testing.T) {
 			t.Fatalf("Spring Environment for %s: %q", tc.name, out)
 		}
 	}
-	f.write(t, "build.gradle", "plugins { id 'java' }\ndependencies { compileOnly files('non-runtime.jar') }\n")
+	// IntelliJ adds compile-only dependencies such as Lombok by default.
+	// Their position is unknown, so only an explicit request drops them.
+	build, err := os.ReadFile(filepath.Join(f.root, "build.gradle"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.write(t, "build.gradle", string(build)+"dependencies { compileOnly 'org.projectlombok:lombok:1.18.36' }\n")
 	_, stderr := f.cli(t, 4, "run", "Defaults", "--trust")
-	if !strings.Contains(stderr, "E_UNSUPPORTED_PROVIDED_SCOPE") {
+	if !strings.Contains(stderr, "E_UNSUPPORTED_PROVIDED_SCOPE") || !strings.Contains(stderr, "--ignore-unsupported") {
 		t.Fatal(stderr)
+	}
+	out, stderr := f.cli(t, 0, "run", "Defaults", "--trust", "--ignore-unsupported")
+	if !strings.HasSuffix(out, "profiles=\nresource=base\nvalue=base\ncli=base\njmx=false\noptimized=false\n") || !strings.Contains(stderr, "Ignoring [INCLUDE_PROVIDED_SCOPE]") {
+		t.Fatal(out, stderr)
 	}
 	// A WAR puts providedRuntime on the Gradle runtime classpath even
 	// when the IntelliJ configuration explicitly excludes provided scope.

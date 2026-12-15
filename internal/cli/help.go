@@ -18,6 +18,7 @@ Add --workspace to include private .idea/workspace.xml configurations.
 Use ↑↓ to select, ←→ to change action, / to filter and Enter to confirm.
 Numbers start at 0 and may change. Prefer full IDs in scripts.
 --trust allows repository code to run for one invocation.
+--ignore-unsupported launches ignorable entries without their unsupported settings.
 
 Use runs <command> --help for examples or runs --version for the version.
 `
@@ -27,9 +28,9 @@ var commands = []string{"list", "show", "plan", "run", "debug", "doctor", "compl
 var usage = map[string]string{
 	"list":       "runs list [--root <directory>] [--json]",
 	"show":       "runs show <selector> [--root <directory>] [--json]",
-	"plan":       "runs plan <selector> [--root <directory>] [--module :path] [--java-home <directory>] [--debug [--port N] [--no-suspend]] [--json]",
-	"debug":      "runs debug <selector> --trust [--port N] [--no-suspend] [--root <directory>] [--module :path] [--java-home <directory>] [-- args...]",
-	"run":        "runs run <selector> --trust [--root <directory>] [--module :path] [--java-home <directory>] [-- args...]",
+	"plan":       "runs plan <selector> [--root <directory>] [--module :path] [--java-home <directory>] [--ignore-unsupported] [--debug [--port N] [--no-suspend]] [--json]",
+	"debug":      "runs debug <selector> --trust [--port N] [--no-suspend] [--root <directory>] [--module :path] [--java-home <directory>] [--ignore-unsupported] [-- args...]",
+	"run":        "runs run <selector> --trust [--root <directory>] [--module :path] [--java-home <directory>] [--ignore-unsupported] [-- args...]",
 	"doctor":     "runs doctor [--root <directory>] [--json]",
 	"completion": "runs completion bash|zsh",
 	"help":       "runs help [command]",
@@ -62,6 +63,7 @@ func commandHelp(command string) string {
 	}
 	if command == "plan" || command == "run" || command == "debug" {
 		text += "Application, Spring Boot and JUnit accept --module and --java-home.\nOnly Application and Spring Boot accept extra arguments.\n"
+		text += "--ignore-unsupported drops unsupported settings that runs list marks ignorable.\n"
 	}
 	return text
 }

@@ -377,6 +377,12 @@ Suggested codes:
     E_PROCESS_START_FAILED
     E_COMMAND_TOO_LONG
 
+An adapter marks a diagnostic ignorable when it skipped the
+setting and the remaining RunSpec still describes a complete
+launch. The planner alone decides, from the invocation's
+--ignore-unsupported flag, whether to downgrade such
+diagnostics to warnings. Adapters never consult the flag.
+
 Diagnostics must include actionable context without
 leaking environment values or credentials.
 

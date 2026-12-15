@@ -23,10 +23,30 @@ type Diagnostic struct {
 	Field      string   `json:"field,omitempty"`
 	Hint       string   `json:"hint,omitempty"`
 	Candidates []string `json:"candidates,omitempty"`
+	// Ignorable marks an unsupported setting that can be dropped while the
+	// rest of the configuration still describes a complete launch.
+	Ignorable bool `json:"ignorable,omitempty"`
 }
 
 func Error(code, message, hint string) Diagnostic {
 	return Diagnostic{Code: code, Severity: "error", Message: message, Hint: hint}
+}
+
+const IgnoreHint = "Remove the setting, run it in IntelliJ, or pass --ignore-unsupported to launch without it."
+
+// Ignorable reports whether errors exist and every one of them can be
+// dropped with --ignore-unsupported.
+func Ignorable(ds []Diagnostic) bool {
+	found := false
+	for _, d := range ds {
+		if d.Severity == "error" {
+			if !d.Ignorable {
+				return false
+			}
+			found = true
+		}
+	}
+	return found
 }
 
 type Summary struct {

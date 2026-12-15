@@ -14,9 +14,10 @@ import (
 )
 
 type Overrides struct {
-	Module, JavaHome string
-	Extra            []string
-	Debug            *Debug
+	Module, JavaHome  string
+	Extra             []string
+	Debug             *Debug
+	IgnoreUnsupported bool
 }
 
 type Debug struct {
@@ -65,6 +66,7 @@ type Plan struct {
 	Debug              *Debug             `json:"debug,omitempty"`
 	JUnit              *model.JUnit       `json:"junit,omitempty"`
 	Status             string             `json:"status"`
+	IgnoreUnsupported  bool               `json:"ignoreUnsupported,omitempty"`
 	RequiresTrust      bool               `json:"requiresTrust"`
 	Blocked            bool               `json:"blocked"`
 	Steps              []Step             `json:"steps"`
@@ -84,7 +86,18 @@ func New(spec model.RunSpec, tools Tools, overrides Overrides) Plan {
 	p := Plan{SchemaVersion: 1, ConfigurationID: spec.ID, ConfigurationIndex: spec.Index, Status: spec.Status,
 		Source: spec.Source, Workspace: spec.Workspace, Debug: overrides.Debug, JUnit: spec.JUnit,
 		RequiresTrust: true, Steps: []Step{}, Diagnostics: slices.Clone(spec.Diagnostics),
-		Root: spec.ProjectRoot, ProjectPath: overrides.Module}
+		Root: spec.ProjectRoot, ProjectPath: overrides.Module, IgnoreUnsupported: overrides.IgnoreUnsupported}
+	// Drop settings the adapter marked as ignorable. The plan keeps them
+	// as warnings so callers can report exactly what is not applied.
+	if p.Status == model.Unsupported && p.IgnoreUnsupported && model.Ignorable(p.Diagnostics) {
+		p.Status = model.Deferred
+		if spec.Build != nil {
+			p.Status = model.Supported
+		}
+		for i := range p.Diagnostics {
+			p.Diagnostics[i].Severity = "warning"
+		}
+	}
 	if p.Status != model.Deferred && p.Status != model.Supported {
 		p.Blocked = true
 		p.ExitCode = 4
@@ -139,6 +152,9 @@ func New(spec model.RunSpec, tools Tools, overrides Overrides) Plan {
 			}
 		}
 		app.VMArgs = append(slices.Clone(app.VMArgs), p.Debug.option())
+	}
+	if p.JUnit != nil {
+		app.ProgramArgs = model.Arguments{}
 	}
 	if len(overrides.Extra) > 0 {
 		app.ProgramArgs = append(slices.Clone(app.ProgramArgs), overrides.Extra...)

@@ -117,6 +117,8 @@ def test(root):
     ], expected_status=6, term="xterm")
     session(root, ["runs", "show"], [
         ("", "Enter show"),
+        ("b", "runnable only"),
+        ("b", "b Runnable only"),
         (lambda fd: resize(fd, 6, 30), "Enlarge terminal"),
         (lambda fd: resize(fd, 24, 80), "Enter show"),
         ("\x1b[F\r", "[2] Bingo"),

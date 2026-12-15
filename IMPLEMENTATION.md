@@ -197,6 +197,17 @@ local JDWP attach and resume, non-suspended execution, port and
 conflict validation, trust, and a passive debug plan. Document
 external editor and terminal attachment.
 
+## Milestone 1M: Ignoring unsupported settings
+
+Mark diagnostics for settings that can be dropped without
+leaving an incomplete launch. Add the opt-in
+`--ignore-unsupported` flag to plan, run, debug and the picker,
+report each dropped setting, and show ignorable entries in list
+and the picker. Pass JVM options through unless they replace
+the launch. Add a picker toggle that shows runnable entries
+only. Verify real launches with dropped settings, including
+Spring Boot with compile-only dependencies.
+
 ## Required test matrix
 
 | Scenario | Expected result |

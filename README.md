@@ -27,8 +27,9 @@ numeric names. Quote names containing spaces, as in `runs show "My App"`.
 
 At a terminal, type `runs` to browse. ↑ and ↓ move, Home, End and the page
 keys jump, ← → and Tab switch between Show, Plan, Run and Debug, and Enter
-confirms. Type `/` to filter by name, digits to jump to a number, and Esc,
-`q` or Ctrl-C to back out. Filtering keeps the original numbers. `runs show`,
+confirms. Type `/` to filter by name, `b` to show only runnable entries,
+digits to jump to a number, and Esc, `q` or Ctrl-C to back out. Filtering
+keeps the original numbers. `runs show`,
 `runs run --trust` and `runs debug --trust` open the same picker for one
 action. The picker never grants trust. Without the command-line flag,
 choosing Run prints the selected entry and a retry command. There are no
@@ -197,19 +198,40 @@ The adapter accepts a `ProjectRunConfigurationManager` component or a single
 `configuration` element. An `Application` supplies `MAIN_CLASS_NAME` and
 optionally a `module`. Kotlin requires the actual generated JVM class, including
 any `@file:JvmName` override. Unknown execution settings, attributes and
-extensions block launch. Recognized IDE metadata includes coverage pattern
-filters and the editor's environment variables control.
+extensions block launch unless you [ignore them](#ignoring-unsupported-settings).
+Recognized IDE metadata includes coverage pattern filters and the editor's
+environment variables control.
+
+### Ignoring unsupported settings
+
+`runs list` shows a configuration as `ignorable` when it is blocked only by
+settings that can be dropped while the rest still describes a complete
+launch. Examples are an unknown option, element or attribute, an extra
+before-launch step, a JUnit fork or repeat setting, a build tool's VM
+options or an inherited workspace template. Add `--ignore-unsupported` to
+`plan`, `run` or `debug`, or start the picker with it, to launch such an
+entry without those settings. Every dropped setting is printed on stderr
+before anything runs. `plan --json` reports `"ignoreUnsupported": true` and
+lists the dropped settings as diagnostics with severity `warning`. The flag
+is never implied. Unknown types, invalid fields, unknown macros, JUnit
+selectors other than class and method, and JVM options that replace the
+launch always block.
+
+```sh
+runs list
+runs run 0 --trust --ignore-unsupported
+```
 
 ### Shared JVM settings
 
 | Setting | Behavior |
 | --- | --- |
 | `VM_PARAMETERS` and `PROGRAM_PARAMETERS` | Whitespace splits outside double quotes. Quoted segments can join a token and `""` preserves an empty argument. Backslash escapes a double quote and is otherwise literal, including in Windows paths. Single quotes are literal. Unclosed quotes fail. |
-| JVM flags | Self-contained system properties, common `-X` options, assertions, verbose flags, agents and preview mode. Classpath overrides, module-path options, launcher modes and VM argument files are rejected. |
+| JVM flags | Passed to java unchanged, including `--add-opens`, `--add-exports`, `--add-reads`, `--add-modules`, `--enable-native-access` and `--limit-modules` with a separate value. Options that replace the planned launch block it: `-cp`, `-jar`, `-m`, module paths, `--source`, version and help modes, `-Xbootclasspath`, `@argfiles` and bare words, which java would take as the main class. |
 | Macros | `$PROJECT_DIR$` and `$USER_HOME$` expand inside individual tokens after splitting. Unknown macros and `${…}` interpolation block execution. No shell substitution, globbing or environment expansion. |
 | `WORKING_DIRECTORY` | Defaults to the project root. Relative paths resolve there. The directory must exist at planning time. |
 | `envs` and `PASS_PARENT_ENVS` | Inherit by default, then overlay the configured names and values. Explicit `false` starts with an empty environment. Windows keys compare case-insensitively. |
-| `method v="2"` | Enabled `Make` requests the Gradle build. Disabled steps are skipped. An empty list or disabled Make uses existing outputs, which can be stale or missing. Other enabled steps and unversioned lists block launch. |
+| `method v="2"` | Enabled `Make` requests the Gradle build. Disabled steps are skipped. An empty list or disabled Make uses existing outputs, which can be stale or missing. Other enabled steps and unversioned lists block launch unless ignored, which skips them. |
 | Missing `method` | Assumes the standard Application Make default and reports that assumption on run. Private IDE template customizations are unavailable. |
 
 The initial interpretation follows the [Application settings](https://www.jetbrains.com/help/idea/run-debug-configuration-java-application.html),
@@ -229,7 +251,7 @@ and [IntelliJ's Spring Boot options](https://www.jetbrains.com/help/idea/run-deb
 | `additionalParameters/param` | Enabled property rows become separate `-Dkey=value` arguments, including empty values. |
 | `DEBUG_MODE` | Enables Spring's `-Ddebug` property. No debugger is started. |
 | `ENABLE_LAUNCH_OPTIMIZATION`, `ENABLE_JMX_AGENT` | Validated but not translated. IntelliJ uses them for faster restarts from the IDE and for its Actuator tab. Their flags would disable bytecode verification with a warning on current JDKs and expose all management endpoints over JMX. |
-| `INCLUDE_PROVIDED_SCOPE` | Defaults on. If enabled, nonempty Gradle compile-only dependencies block launch because their IDE classpath order is unknown. |
+| `INCLUDE_PROVIDED_SCOPE` | Defaults on. If enabled, nonempty Gradle compile-only dependencies such as Lombok block launch because their IDE classpath order is unknown. `--ignore-unsupported` launches on the runtime classpath alone and says so. |
 
 `show` and `plan` identify generated options by index in `application.springBoot.generatedVmOptions` or the JVM
 plan step's `springBoot.generatedVmOptions`. Competing generated JVM settings
@@ -241,8 +263,9 @@ so Spring can apply its own precedence rules.
 A `JUnit` configuration runs one test class (`TEST_OBJECT` `class`) or one
 zero-argument test method (`method`), named by `MAIN_CLASS_NAME` and
 `METHOD_NAME`. Methods inherited from a superclass are found. Package,
-pattern, directory and tag selections, custom search scopes, forks, repeats
-and program arguments block launch, so a selection is never broadened.
+pattern, directory and tag selections always block launch, so a selection is
+never broadened. Custom search scopes, forks, repeats and program arguments
+block too, but `--ignore-unsupported` can drop them.
 
 After `--trust`, Gradle builds and resolves the `test` runtime classpath of
 the matching project. Module names may end in `.test`. The CLI then starts a

@@ -71,6 +71,9 @@ type picker struct {
 	cursor, offset, page, tab      int
 	filter, digits                 string
 	editing, accepted, trust, tiny bool
+	// ignore mirrors --ignore-unsupported. runnable hides entries that
+	// static diagnostics block under the current flags.
+	ignore, runnable bool
 }
 
 func newPicker(r inventory, o options) *picker {
@@ -78,17 +81,28 @@ func newPicker(r inventory, o options) *picker {
 	if o.command == "" {
 		actions = []string{"show", "plan", "run", "debug"}
 	}
-	return &picker{inventory: r, rows: r.Configurations, actions: actions, trust: o.trust, page: 1}
+	return &picker{inventory: r, rows: r.Configurations, actions: actions, trust: o.trust, ignore: o.overrides.IgnoreUnsupported, page: 1}
 }
 
 func (p *picker) action() string { return p.actions[p.tab] }
 
+func (p *picker) canLaunch(s model.Summary) bool {
+	switch s.Status {
+	case model.Supported, model.Deferred:
+		return true
+	case model.Unsupported:
+		return p.ignore && model.Ignorable(s.Diagnostics)
+	}
+	return false
+}
+
+// Filters only hide rows. Entries keep their numbers from the full list.
 func (p *picker) filterRows() {
 	p.rows = nil
 	p.cursor, p.offset = 0, 0
 	filter := strings.ToLower(p.filter)
 	for _, s := range p.Configurations {
-		if strings.Contains(strings.ToLower(s.Name), filter) {
+		if strings.Contains(strings.ToLower(s.Name), filter) && (!p.runnable || p.canLaunch(s)) {
 			p.rows = append(p.rows, s)
 		}
 	}
@@ -146,6 +160,9 @@ func (p *picker) handle(k string) bool {
 		p.filterRows()
 	case "/":
 		p.editing = true
+	case "b":
+		p.runnable = !p.runnable
+		p.filterRows()
 	case "up", "k":
 		p.cursor--
 	case "down", "j":
@@ -277,6 +294,9 @@ func (p *picker) frame(width, height int) string {
 	if p.editing {
 		prompt += "▏"
 	}
+	if p.runnable {
+		prompt += "   · runnable only"
+	}
 	if p.digits != "" {
 		prompt = "  # " + p.digits
 		if len(p.rows) == 0 || p.digits != strconv.Itoa(p.rows[p.cursor].Index) {
@@ -297,8 +317,10 @@ func (p *picker) frame(width, height int) string {
 	for i := p.offset; i < p.offset+p.page; i++ {
 		if i >= len(p.rows) {
 			msg := ""
-			if i == 0 {
-				msg = "  No matches. Esc clears filter."
+			if i == 0 && p.runnable && p.filter == "" {
+				msg = "  Nothing is runnable. Press b to show all entries."
+			} else if i == 0 {
+				msg = "  No matches. Esc clears the filter, b shows all entries."
 			}
 			line("", msg)
 			continue
@@ -308,7 +330,7 @@ func (p *picker) frame(width, height int) string {
 		if i == p.cursor {
 			mark, style = "›", highlight
 		}
-		line(style, columns(fmt.Sprintf(" %s %4d  ", mark, s.Index), display(s.Name), kind(s), strings.ReplaceAll(s.Status, "_", " ")))
+		line(style, columns(fmt.Sprintf(" %s %4d  ", mark, s.Index), display(s.Name), kind(s), statusText(s)))
 	}
 	source, desc, preview := "", "", ""
 	if len(p.rows) > 0 {
@@ -317,7 +339,7 @@ func (p *picker) frame(width, height int) string {
 		if s.Workspace != "" {
 			source = "  Private (" + s.Workspace + ")   " + display(s.ID)
 		}
-		desc = "  " + kind(s) + "  ·  " + strings.ReplaceAll(s.Status, "_", " ")
+		desc = "  " + kind(s) + "  ·  " + statusText(s)
 		preview = "  " + display(s.Name)
 		if s.Index < len(p.specs) {
 			spec := p.specs[s.Index]
@@ -330,7 +352,13 @@ func (p *picker) frame(width, height int) string {
 				preview += "   ·   " + display(spec.Build.WorkingDir)
 			}
 		}
-		if len(s.Diagnostics) > 0 {
+		if len(s.Diagnostics) > 0 && p.ignore && model.Ignorable(s.Diagnostics) {
+			var fields []string
+			for _, d := range s.Diagnostics {
+				fields = append(fields, d.Field)
+			}
+			desc = "  Ignoring " + display(strings.Join(fields, ", "))
+		} else if len(s.Diagnostics) > 0 {
 			d := s.Diagnostics[0]
 			desc = "  " + display(strings.TrimSpace(d.Field+"  "+d.Message))
 		} else if p.action() == "debug" && (s.Kind == "gradle" || s.Kind == "maven") {
@@ -359,7 +387,11 @@ func (p *picker) frame(width, height int) string {
 			hint += "   ←→ Action"
 		}
 		line(accent, hint)
-		line(muted, "  / Filter   0-9 Jump   q Quit   PgUp/PgDn Scroll")
+		toggle := "b Runnable only"
+		if p.runnable {
+			toggle = "b Show all"
+		}
+		line(muted, "  / Filter   "+toggle+"   0-9 Jump   q Quit   PgUp/PgDn Scroll")
 	}
 	if height < 60 {
 		b.WriteString("\x1b[J")

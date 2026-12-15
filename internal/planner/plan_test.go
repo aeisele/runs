@@ -74,3 +74,26 @@ func TestPlanOverrides(t *testing.T) {
 		}
 	}
 }
+
+func TestIgnoreUnsupported(t *testing.T) {
+	root := t.TempDir()
+	app := model.Application{WorkingDir: root, MainClass: "Main", JDK: model.JDK{Deferred: true}}
+	skip := model.Error("E_UNSUPPORTED_FIELD", "This setting is not supported.", model.IgnoreHint)
+	skip.Ignorable = true
+	spec := model.RunSpec{Summary: model.Summary{ID: "example", Status: model.Unsupported, Diagnostics: []model.Diagnostic{skip}}, Application: &app, ProjectRoot: root}
+	tools := Tools{GradleProject: true, Gradle: Tool{Installed: filepath.Join(root, "gradle.exe")}}
+	if p := New(spec, tools, Overrides{}); !p.Blocked || p.ExitCode != 4 || p.Status != model.Unsupported {
+		t.Fatalf("launched without the flag: %+v", p)
+	}
+	p := New(spec, tools, Overrides{IgnoreUnsupported: true})
+	if p.Blocked || p.Status != model.Deferred || !p.IgnoreUnsupported || len(p.Steps) != 3 ||
+		p.Diagnostics[0].Severity != "warning" || spec.Diagnostics[0].Severity != "error" {
+		t.Fatalf("did not ignore: %+v", p)
+	}
+	hard := skip
+	hard.Ignorable = false
+	spec.Diagnostics = append(spec.Diagnostics, hard)
+	if p := New(spec, tools, Overrides{IgnoreUnsupported: true}); !p.Blocked || p.Diagnostics[0].Severity != "error" {
+		t.Fatalf("ignored a hard blocker: %+v", p)
+	}
+}

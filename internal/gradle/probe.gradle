@@ -49,11 +49,17 @@ gradle.projectsEvaluated {
         }
         return
     }
+    // IntelliJ would add compile-only dependencies in an unknown order. With
+    // ignoreUnsupported, launch on the plain runtime classpath and report it.
+    def ignored = []
     if (request.includeProvided && hasDependencies(main.compileOnlyConfigurationName)) {
-        root.tasks.register(request.task) {
-            doLast { send([error: 'provided']) }
+        if (!request.ignoreUnsupported) {
+            root.tasks.register(request.task) {
+                doLast { send([error: 'provided']) }
+            }
+            return
         }
-        return
+        ignored << 'INCLUDE_PROVIDED_SCOPE'
     }
     def application = project.extensions.findByName('application')
     def modular = {
@@ -79,7 +85,7 @@ gradle.projectsEvaluated {
             }) {
                 send([error: 'testClass'])
             } else {
-                send([classpath: runtime.files.collect { it.absolutePath },
+                send([classpath: runtime.files.collect { it.absolutePath }, ignored: ignored,
                       java: launcher == null ? '' : launcher.get().executablePath.asFile.absolutePath])
             }
         }

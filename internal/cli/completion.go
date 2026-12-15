@@ -50,7 +50,7 @@ func complete(out io.Writer, words []string) {
 			}
 		case "--workspace":
 			workspace = true
-		case "--trust", "--json", "--debug", "--no-suspend":
+		case "--trust", "--json", "--debug", "--no-suspend", "--ignore-unsupported":
 		default:
 			if command == "" {
 				command = word
@@ -63,7 +63,7 @@ func complete(out io.Writer, words []string) {
 		flags := []string{"--help"}
 		switch command {
 		case "":
-			flags = append(flags, "--root", "--version", "--workspace", "--trust")
+			flags = append(flags, "--root", "--version", "--workspace", "--trust", "--ignore-unsupported")
 		case "list", "doctor", "show":
 			flags = append(flags, "--root", "--json", "--workspace")
 		case "run", "plan", "debug":
@@ -73,6 +73,7 @@ func complete(out io.Writer, words []string) {
 			} else {
 				flags = append(flags, "--json")
 			}
+			flags = append(flags, "--ignore-unsupported")
 			if !buildTarget(root, target, workspace) {
 				flags = append(flags, "--java-home", "--module")
 				if command == "plan" {

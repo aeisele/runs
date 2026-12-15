@@ -151,7 +151,7 @@ func Main(ctx context.Context, args []string, stdin io.Reader, out, stderr io.Wr
 				model.RunSpec
 			}{1, spec}, 0)
 		}
-		heading(out, spec.Summary, spec.Status)
+		heading(out, spec.Summary, statusText(spec.Summary))
 		application(out, spec.Application)
 		if b := spec.Build; b != nil {
 			detail(out, "Arguments", fmt.Sprintf("%q", b.Args().Redacted()))
@@ -205,6 +205,11 @@ func Main(ctx context.Context, args []string, stdin io.Reader, out, stderr io.Wr
 	if plan.Blocked {
 		return fail(plan.ExitCode, plan.Diagnostics...)
 	}
+	for _, d := range plan.Diagnostics {
+		if d.Severity == "warning" {
+			diagnostics(stderr, []model.Diagnostic{d})
+		}
+	}
 	if plan.Wrapper {
 		fmt.Fprintln(stderr, "Using the repository wrapper. It may download its declared build tool distribution.")
 	}
@@ -225,6 +230,9 @@ func Main(ctx context.Context, args []string, stdin io.Reader, out, stderr io.Wr
 		}
 		return fail(5, *d)
 	}
+	for _, field := range rt.Ignored {
+		fmt.Fprintf(stderr, "Ignoring [%s]  Compile-only dependencies stay off the runtime classpath.\n", display(field))
+	}
 	if debug := plan.Debug; debug != nil {
 		fmt.Fprintf(stderr, "Starting JVM with JDWP on %s (suspend=%t). Attach locally with jdb -attach %s.\n", debug.Address, debug.Suspend, debug.Address)
 	}
@@ -242,6 +250,10 @@ func Main(ctx context.Context, args []string, stdin io.Reader, out, stderr io.Wr
 
 func diagnostics(w io.Writer, ds []model.Diagnostic) {
 	for _, d := range ds {
+		ignored := d.Severity == "warning"
+		if ignored {
+			fmt.Fprint(w, "Ignoring ")
+		}
 		fmt.Fprint(w, d.Code)
 		if d.Source != "" {
 			fmt.Fprint(w, "  ", display(d.Source))
@@ -250,7 +262,7 @@ func diagnostics(w io.Writer, ds []model.Diagnostic) {
 			fmt.Fprintf(w, " [%s]", display(d.Field))
 		}
 		fmt.Fprintln(w, " ", d.Message)
-		if d.Hint != "" {
+		if d.Hint != "" && !ignored {
 			fmt.Fprintln(w, "  "+d.Hint)
 		}
 		if len(d.Candidates) > 0 {
@@ -283,6 +295,12 @@ func (r inventory) print(out, stderr io.Writer) {
 			suffix = " --workspace"
 		}
 		fmt.Fprintf(out, "\nTry runs show 0%s or runs plan 0%s. Numbers may change. Use full IDs in scripts.\n", suffix, suffix)
+		for _, s := range r.Configurations {
+			if statusText(s) == "ignorable" {
+				fmt.Fprintln(out, "Ignorable entries launch with --ignore-unsupported, without their unsupported settings.")
+				break
+			}
+		}
 	}
 	for _, s := range r.Configurations {
 		diagnostics(stderr, s.Diagnostics)

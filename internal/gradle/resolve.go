@@ -27,6 +27,7 @@ type request struct {
 	Build           bool   `json:"build"`
 	Launcher        bool   `json:"launcher"`
 	IncludeProvided bool   `json:"includeProvided"`
+	Ignore          bool   `json:"ignoreUnsupported"`
 }
 
 type response struct {
@@ -34,11 +35,14 @@ type response struct {
 	Error     string    `json:"error"`
 	Classpath []string  `json:"classpath"`
 	Java      string    `json:"java"`
+	Ignored   []string  `json:"ignored"`
 }
 
 type Runtime struct {
 	Java      string
 	Classpath string
+	// Ignored lists settings dropped during resolution by --ignore-unsupported.
+	Ignored []string
 }
 
 func probeFailure() *model.Diagnostic {
@@ -67,6 +71,7 @@ func Resolve(ctx context.Context, p planner.Plan, log io.Writer) (Runtime, *mode
 		req.TestClass = p.JUnit.Class
 	}
 	req.IncludeProvided = p.App.SpringBoot != nil && p.App.SpringBoot.IncludeProvided
+	req.Ignore = p.IgnoreUnsupported
 
 	probe := func() (response, *model.Diagnostic) {
 		input := filepath.Join(dir, "request.json")
@@ -104,7 +109,7 @@ func Resolve(ctx context.Context, p planner.Plan, log io.Writer) (Runtime, *mode
 			d := model.Error("E_JUNIT_NO_MATCH", "The selected JUnit class was not found in the Gradle test outputs.", "Check MAIN_CLASS_NAME and the test module, or enable Make to compile tests.")
 			return response{}, &d
 		case "provided":
-			d := model.Error("E_UNSUPPORTED_PROVIDED_SCOPE", "Spring Boot requests provided dependencies beyond the verified runtime classpath.", "Disable INCLUDE_PROVIDED_SCOPE or make the required dependencies part of Gradle's main runtime.")
+			d := model.Error("E_UNSUPPORTED_PROVIDED_SCOPE", "Spring Boot requests compile-only dependencies beyond the verified runtime classpath.", "Disable INCLUDE_PROVIDED_SCOPE, or pass --ignore-unsupported to launch on the runtime classpath alone.")
 			d.Field = "INCLUDE_PROVIDED_SCOPE"
 			return response{}, &d
 		case "warProvided":
@@ -164,5 +169,5 @@ func validate(r response) (Runtime, *model.Diagnostic) {
 		d := model.Error("E_CLASSPATH_UNRESOLVED", "Empty or unrepresentable Gradle runtime classpath.", "Use absolute entries without the platform classpath separator or wildcards.")
 		return Runtime{}, &d
 	}
-	return Runtime{Java: r.Java, Classpath: strings.Join(r.Classpath, string(filepath.ListSeparator))}, nil
+	return Runtime{Java: r.Java, Classpath: strings.Join(r.Classpath, string(filepath.ListSeparator)), Ignored: r.Ignored}, nil
 }

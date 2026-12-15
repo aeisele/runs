@@ -74,7 +74,7 @@ func Decode(root, home, path string, data []byte) ([]model.RunSpec, *model.Diagn
 			a.block(model.Unsupported, "E_UNSUPPORTED_TYPE", "type", fmt.Sprintf("IntelliJ type %q cannot run here. Choose an Application, Spring Boot, JUnit, Gradle or Maven configuration.", a.Type))
 		}
 		if templates[a.Type] && !a.seen["method"] {
-			a.block(model.Unsupported, "E_UNSUPPORTED_TEMPLATE", "method", "The private configuration may inherit before-launch tasks. Save an explicit version 2 task list in IntelliJ.")
+			a.skip("E_UNSUPPORTED_TEMPLATE", "method", "The private configuration may inherit before-launch tasks from its template. Save an explicit version 2 task list in IntelliJ.")
 		}
 		specs = append(specs, a.RunSpec)
 	}
@@ -90,12 +90,26 @@ type adapter struct {
 }
 
 func (a *adapter) block(status, code, field, message string) {
+	a.report(status, code, field, message, false)
+}
+
+// skip reports a setting that --ignore-unsupported may drop. The adapter
+// must leave the rest of the specification complete without it.
+func (a *adapter) skip(code, field, message string) {
+	a.report(model.Unsupported, code, field, message, true)
+}
+
+func (a *adapter) report(status, code, field, message string, ignorable bool) {
 	key := [3]string{code, field, message}
 	if a.reported[key] {
 		return
 	}
 	a.reported[key] = true
 	d := model.Error(code, message, "")
+	if ignorable {
+		d.Hint = model.IgnoreHint
+		d.Ignorable = true
+	}
 	d.Source = a.Source
 	d.Field = field
 	a.Diagnostics = append(a.Diagnostics, d)
@@ -109,7 +123,7 @@ func (a *adapter) invalid(field, why string) {
 }
 
 func (a *adapter) unsupported(field string) {
-	a.block(model.Unsupported, "E_UNSUPPORTED_FIELD", field, "Remove the unsupported setting or use IntelliJ to run it.")
+	a.skip("E_UNSUPPORTED_FIELD", field, "This setting is not supported.")
 }
 
 func (a *adapter) check(n *node, container bool, allowed ...string) {
@@ -151,9 +165,9 @@ func (a *adapter) args(field, s string) []string {
 	}
 	for i, arg := range args {
 		args[i] = a.expand(field, arg)
-		if field == "VM_PARAMETERS" && !supportedVM(args[i]) {
-			a.block(model.Unsupported, "E_UNSUPPORTED_FIELD", field, "Use self-contained JVM options without classpath, module or launcher overrides.")
-		}
+	}
+	if field == "VM_PARAMETERS" && vmConflict(args) {
+		a.block(model.Unsupported, "E_UNSUPPORTED_FIELD", field, "Remove options that replace the classpath, main class or launch mode, such as -cp, -jar, -m, module paths, @files and bare words.")
 	}
 	return args
 }
@@ -366,7 +380,7 @@ func (a *adapter) putEnv(env model.Environment, name, value string) {
 func (a *adapter) before(n *node) {
 	a.check(n, true, "v")
 	if n.attrs["v"] != "2" {
-		a.block(model.Unsupported, "E_UNSUPPORTED_BEFORE_STEP", "method@v", "Use an explicit version 2 before-launch list. Legacy methods can inherit IDE template tasks.")
+		a.skip("E_UNSUPPORTED_BEFORE_STEP", "method@v", "Legacy before-launch lists can inherit IDE template tasks. Use an explicit version 2 list.")
 	}
 	a.Application.Build = false
 	for _, c := range n.children {
@@ -381,7 +395,7 @@ func (a *adapter) before(n *node) {
 			continue
 		}
 		if c.attrs["name"] != "Make" || c.attrs["enabled"] != "true" {
-			a.block(model.Unsupported, "E_UNSUPPORTED_BEFORE_STEP", "method", "Only an enabled Make step is supported. Disable other before-launch tasks explicitly.")
+			a.skip("E_UNSUPPORTED_BEFORE_STEP", "method", "Only an enabled Make step is supported. Other before-launch tasks are skipped when ignored.")
 			continue
 		}
 		a.check(c, false, "name", "enabled")

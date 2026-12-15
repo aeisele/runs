@@ -38,6 +38,8 @@ func parse(args []string) (options, error) {
 			o.trust = true
 		case "--workspace":
 			o.workspace = true
+		case "--ignore-unsupported":
+			o.overrides.IgnoreUnsupported = true
 		case "--debug":
 			debug = true
 		case "--no-suspend":
@@ -135,6 +137,9 @@ func parse(args []string) (options, error) {
 	}
 	if !launch && o.command != "plan" && (o.overrides.Module != "" || o.overrides.JavaHome != "") {
 		return o, errors.New("Only plan, run and debug accept --module or --java-home.")
+	}
+	if !launch && o.command != "plan" && o.command != "" && o.overrides.IgnoreUnsupported {
+		return o, errors.New("Only plan, run and debug accept --ignore-unsupported.")
 	}
 	return o, nil
 }

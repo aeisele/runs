@@ -66,7 +66,7 @@ func (a *adapter) springProperties(n *node) []string {
 		}
 		key := values["name"]
 		value, ok := values["value"]
-		if !propertyName.MatchString(key) || !ok || !supportedVM("-D"+key+"=") {
+		if !propertyName.MatchString(key) || !ok || launchConflict("-D"+key+"=") {
 			a.invalid("additionalParameters", "Use an explicit property name and value without classpath or module overrides.")
 			continue
 		}

@@ -126,6 +126,16 @@ resource=from the runtime classpath
 	write("build.gradle", read("build.gradle")+"\ntasks.named('classes') { doLast { throw new GradleException('unexpected build') } }\n")
 	write(".run/Exit42.run.xml", strings.Replace(read(".run/Exit42.run.xml"), `enabled="true"`, `enabled="false"`, 1))
 	run(42, "1")
+	// Unsupported settings can be dropped on request. JVM options that keep
+	// the classpath launch reach java unchanged.
+	write(".run/Ignored.run.xml", strings.NewReplacer(
+		`name="Example"`, `name="Ignored"`,
+		`enabled="true"`, `enabled="false"`,
+		`value='-Dmode="local demo"'/>`, `value='--add-opens java.base/java.lang=ALL-UNNAMED -Dmode="local demo"'/><option name="SHORTEN_COMMAND_LINE" value="ARGS_FILE"/>`,
+	).Replace(read(".run/Example.run.xml")))
+	if got := run(0, "Ignored", "--ignore-unsupported"); !strings.Contains(got, "mode=local demo\n") {
+		t.Fatal(got)
+	}
 	write("src/main/java/module-info.java", "module demo {}\n")
 	run(4, "Example")
 }

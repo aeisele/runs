@@ -55,6 +55,7 @@ The CLI should complement, not replace, build tools.
     runs debug <selector> --trust [--port <number>] [--no-suspend]
     runs plan <selector> --debug [--port <number>] [--no-suspend]
     runs run <selector> --trust -- arg1 arg2
+    runs run <selector> --trust --ignore-unsupported
     runs doctor
     runs doctor --json
     runs --version
@@ -105,7 +106,9 @@ Use a full-screen, highlighted list on capable terminals. Up
 and Down move the selection. Home, End and page keys navigate
 long lists. Left, Right and Tab change action in the bare picker.
 Enter confirms, / edits a live name filter, Escape backs out
-and Ctrl-C cancels. Allow number jumps. Display shortcuts,
+and Ctrl-C cancels. Allow number jumps. A key toggles a view
+of runnable entries only, those not blocked by static
+diagnostics under the current flags. Display shortcuts,
 the selected source and blockers, and whether Run needs trust.
 Handle resizing. Dumb terminals and unavailable console
 modes cannot draw the picker. Treat them like redirected
@@ -132,6 +135,7 @@ Common options where applicable:
     --java-home <directory>
     --module <gradle-project-path>
     --trust
+    --ignore-unsupported
 
 An explicit --root overrides automatic root discovery.
 
@@ -211,6 +215,21 @@ explicit decimal --port from 1 to 65535. Suspend until attachment
 unless --no-suspend was supplied. Report the intended endpoint on
 stderr. Expose the same settings in passive plan --debug and JSON.
 Never install or start an editor, adapter, or debugger client.
+
+### Ignoring unsupported settings
+
+By default unsupported settings block plan, run and debug.
+`--ignore-unsupported` on these commands and the picker drops
+settings whose diagnostics are marked ignorable and launches the
+rest. A setting is ignorable only when the remaining
+configuration still describes a complete launch, for example an
+unknown option, element or attribute, an extra before-launch
+step, an inherited workspace template or IntelliJ's provided
+scope. Unknown types, invalid fields, unknown macros, JUnit
+selectors other than class and method, and JVM options that
+replace the launch remain blocking. Report each dropped setting
+on stderr before launching. Never apply the flag implicitly.
+Show ignorable entries as such in list and the picker.
 
 ### doctor
 
@@ -347,6 +366,14 @@ substitution or environment interpolation implicitly.
 
 If syntax cannot be interpreted reliably, reject it.
 
+Pass JVM options to java unchanged, except options that replace
+the planned classpath, main class or launch mode: classpath,
+jar, module and module-path options, source-file mode, version
+and help modes, argument files and bare words. Accept a
+separate value only after --add-opens, --add-exports,
+--add-reads, --add-modules, --enable-native-access and
+--limit-modules.
+
 ### Macros
 
 Initially support only verified static macros, including:
@@ -448,6 +475,8 @@ JSON. Reuse section 8 for JVM, JDK, directory, environment and
 Make. Reject program arguments, conflicting or missing selectors,
 patterns, packages, custom search scopes, repeats, forks, tags
 and unknown runner settings. Never broaden test selection.
+Program arguments and runner settings are ignorable. Selectors
+are not, so ignoring never changes which tests run.
 
 After trust, use Gradle's conventional test runtime, test outputs
 and dependencies. Match the test module, including `.test`.
@@ -588,6 +617,12 @@ Statuses:
 A configuration marked needs_resolution is not
 guaranteed to be executable.
 
+An unsupported configuration whose diagnostics all carry
+`"ignorable": true` can run with --ignore-unsupported. Its
+plan then reports `"ignoreUnsupported": true`, the status it
+would otherwise have and the dropped settings as diagnostics
+with severity `warning`.
+
 Example plan response:
 
     {
@@ -673,7 +708,8 @@ Milestone 1 is complete when:
 - JVM arguments, program arguments, cwd and environment
   reach the launched process correctly.
 - Gradle and Maven goal configurations use wrappers.
-- Unsupported settings block execution.
+- Unsupported settings block execution unless they are ignorable
+  and --ignore-unsupported was supplied.
 - Missing trust blocks execution.
 - Child exit codes propagate.
 - Paths containing spaces work.

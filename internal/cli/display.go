@@ -41,6 +41,15 @@ func kind(s model.Summary) string {
 	}
 }
 
+// statusText shows "ignorable" for configurations that --ignore-unsupported
+// can launch. JSON keeps the unsupported status with ignorable diagnostics.
+func statusText(s model.Summary) string {
+	if s.Status == model.Unsupported && model.Ignorable(s.Diagnostics) {
+		return "ignorable"
+	}
+	return strings.ReplaceAll(s.Status, "_", " ")
+}
+
 func heading(w io.Writer, s model.Summary, status string) {
 	fmt.Fprintf(w, "[%d] %s  ·  %s  ·  %s\n", s.Index, display(s.Name), kind(s), strings.ReplaceAll(status, "_", " "))
 	detail(w, "Full ID", s.ID)
@@ -117,7 +126,7 @@ func table(w io.Writer, rows []model.Summary) {
 	fmt.Fprintln(t, "#\tName\tKind\tStatus\tFull ID")
 	for _, s := range rows {
 		source := s.ID
-		status := strings.ReplaceAll(s.Status, "_", " ")
+		status := statusText(s)
 		if s.Workspace != "" {
 			source += " (private, " + s.Workspace + ")"
 		}
@@ -153,6 +162,9 @@ func retryHint(o options, executable string) string {
 	words := []string{exe, verb, o.target, "--trust"}
 	if o.workspace {
 		words = append(words, "--workspace")
+	}
+	if o.overrides.IgnoreUnsupported {
+		words = append(words, "--ignore-unsupported")
 	}
 	if d := o.overrides.Debug; d != nil {
 		if d.Address != "127.0.0.1:5005" {
