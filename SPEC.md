@@ -47,10 +47,13 @@ The CLI should complement, not replace, build tools.
 ## 4. CLI contract
 
     runs list
+    runs list --workspace
     runs list --json
     runs show <selector> [--json]
     runs plan <selector> [--json]
     runs run <selector> --trust
+    runs debug <selector> --trust [--port <number>] [--no-suspend]
+    runs plan <selector> --debug [--port <number>] [--no-suspend]
     runs run <selector> --trust -- arg1 arg2
     runs doctor
     runs doctor --json
@@ -64,8 +67,8 @@ The CLI should complement, not replace, build tools.
 ### Selectors
 
 Accept a list number, full textual ID or exact case-sensitive
-name in show, plan and run. Use the same ordered inventory in
-all three commands, list, doctor, menus and shell completion.
+name in show, plan, run and debug. Use the same ordered inventory
+in these commands, list, doctor, menus and shell completion.
 
 - Number configurations consecutively from 0 across all files.
   Sort by slash-normalized relative file path, then document
@@ -81,6 +84,8 @@ all three commands, list, doctor, menus and shell completion.
 - Positions can change after additions, deletions, edits or a
   change of root. Do not persist a number mapping. Recommend
   full IDs for automation. Filtering never renumbers entries.
+  Including the workspace can change positions. Keep the same
+  source flags when retrying a launch.
 
 For example, `runs show 0` inspects the first entry. `runs run 0`
 selects it but requires `runs run 0 --trust` to execute. Missing
@@ -92,12 +97,23 @@ arguments follow `--`, explain where to insert `--trust`.
 ### Terminal interaction
 
 When stdin, stdout and stderr are terminals, `runs`, `runs show`
-and `runs run` without a selector offer a keyboard-driven picker.
-Bare `runs` offers Show, Plan and Run. Support name filtering,
+`runs run` and `runs debug` without a selector offer a keyboard-driven picker.
+Bare `runs` offers Show, Plan, Run and Debug. Support name filtering,
 display number, kind, source and compatibility, and explain
 blocked choices. Allow cancellation without side effects.
+Use a full-screen, highlighted list on capable terminals. Up
+and Down move the selection. Home, End and page keys navigate
+long lists. Left, Right and Tab change action in the bare picker.
+Enter confirms, / edits a live name filter, Escape backs out
+and Ctrl-C cancels. Allow number jumps. Display shortcuts,
+the selected source and blockers, and whether Run needs trust.
+Handle resizing. Keep a plain numbered fallback for dumb
+terminals or unavailable console modes.
+
 Keep prompts on stderr and preserve child stdin and stdout.
-Selecting Run never grants trust. Accept `--trust` only from
+Restore terminal modes, screen and cursor on exit, including
+cancellation and before invoking any build or child process.
+Selecting Run or Debug never grants trust. Accept `--trust` only from
 the original CLI arguments before `--`. Never prompt for trust.
 
 Explicit selectors, JSON, help, shell completion, other
@@ -110,6 +126,7 @@ are interpreted as CLI flags.
 Common options where applicable:
 
     --root <directory>
+    --workspace
     --json
     --java-home <directory>
     --module <gradle-project-path>
@@ -117,13 +134,13 @@ Common options where applicable:
 
 An explicit --root overrides automatic root discovery.
 
---module is an invocation-level override for Application
-and Spring Boot configurations. It is not persisted to
+--module is an invocation-level override for Application,
+Spring Boot and JUnit configurations. It is not persisted to
 the repository.
 
 Arguments after -- append to configured program arguments
 for Application and Spring Boot configurations. Reject
-trailing arguments for build-tool configurations in
+trailing arguments for JUnit and build-tool configurations in
 Milestone 1.
 
 ## 5. Command semantics
@@ -183,6 +200,17 @@ the platform permits.
 Do not offer --json for run in Milestone 1. Child output
 must remain available without JSON framing.
 
+### debug
+
+Follow run's selector, argv, streams, exit status, trust and retry
+rules. Add JDWP only to the final target JVM of Application, Spring
+Boot or JUnit. Reject build invocations and conflicting JDWP settings.
+Use a loopback listener at 127.0.0.1, port 5005 by default or an
+explicit decimal --port from 1 to 65535. Suspend until attachment
+unless --no-suspend was supplied. Report the intended endpoint on
+stderr. Expose the same settings in passive plan --debug and JSON.
+Never install or start an editor, adapter, or debugger client.
+
 ### doctor
 
 Report root discovery, platform, Java candidates,
@@ -209,6 +237,7 @@ root containing one or more recognized markers:
 
 - .run/
 - .idea/runConfigurations/
+- .idea/workspace.xml (only with --workspace)
 - settings.gradle
 - settings.gradle.kts
 - build.gradle
@@ -240,10 +269,24 @@ Supported configuration kinds:
    main source set.
 3. Gradle, containing explicitly configured tasks.
 4. Maven, containing explicitly configured goals.
+5. JUnit, using a Gradle JVM test source set.
 
 Implement the Application vertical slice first.
 
-Do not read private workspace.xml configurations.
+### Private IntelliJ configurations
+
+Only `--workspace` includes the project's `.idea/workspace.xml`
+alongside the shared files, including in menus and completion.
+Without that flag do not probe or read this file. Never write it.
+Apply the XML size and symlink limits to private input. Only
+read direct configurations of the project's RunManager component.
+Ignore unrelated components and recent-history references.
+Skip templates. Distinguish saved and temporary entries via
+`workspace` in summaries and plans. Preserve the document
+ordinal among RunManager configuration elements in the ID,
+including slots occupied by templates. Name collisions follow
+the ordinary ambiguity rules. Block unresolved inheritance of
+template tasks. Never expose unrelated workspace state.
 
 Unknown configuration types must remain discoverable
 but be marked unsupported.
@@ -389,7 +432,27 @@ If a setting, default or conflicting override cannot be
 reproduced faithfully, block execution with a diagnostic
 that names the field and explains how to resolve it.
 
-## 9. Gradle-backed Application and Spring Boot execution
+## 8.2. JUnit configuration
+
+Recognize IntelliJ `JUnit` as `junit`. Support explicit
+`TEST_OBJECT` class and method with a literal `MAIN_CLASS_NAME`
+and, for a method, one unambiguous zero-argument `METHOD_NAME`.
+Expose the selector and module in list, show and plan, including
+JSON. Reuse section 8 for JVM, JDK, directory, environment and
+Make. Reject program arguments, conflicting or missing selectors,
+patterns, packages, custom search scopes, repeats, forks, tags
+and unknown runner settings. Never broaden test selection.
+
+After trust, use Gradle's conventional test runtime, test outputs
+and dependencies. Match the test module, including `.test`.
+Use an exact JUnit Platform discovery request in the selected JVM
+with the project's launcher and engine. Require a full JDK with
+source-file launch support. Do not fetch a runner independently
+or substitute a build's test task. Report missing prerequisites,
+no matches and failures distinctly. Never retry a failed selector
+as a broader one. Return nonzero on no matches or test failure.
+
+## 9. Gradle-backed JVM execution
 
 Gradle is the authority for:
 
@@ -411,7 +474,7 @@ declarative dependency manifests.
 Do not edit the user's build files.
 
 For Milestone 1, support conventional non-JPMS JVM
-applications with a main source set.
+applications with a main source set and JUnit with a test source set.
 
 Reject custom classpath modifications, unsupported
 source sets and module-path launches.
@@ -451,7 +514,7 @@ Wrapper names:
 An existing but unusable wrapper must produce a
 diagnostic rather than silently selecting another version.
 
-For Application and Spring Boot, select Java in this order.
+For Application, Spring Boot and JUnit, select Java in this order.
 
 1. Explicit --java-home.
 2. Resolvable configuration-specific JDK selection.
@@ -479,7 +542,7 @@ repository build logic.
 Therefore:
 
 - list, show, plan, default doctor, help and completion are passive.
-- run requires --trust.
+- run and debug require --trust.
 - Trust is invocation-scoped for the proof of concept.
 - Do not prompt in noninteractive execution.
 - Do not persist trust automatically.
@@ -585,6 +648,11 @@ Milestone 1 is complete when:
 - CLI help and diagnostics include usable examples.
 - Terminal selection, cancellation and redirected operation
   preserve the trust gate and application streams.
+- Arrow navigation, highlighting, filtering, resizing and terminal
+  restoration work with real keystrokes.
+- Private saved and temporary entries require explicit opt-in.
+- JUnit class and method launches run only the selected tests,
+  with verified success, failure and no-match behavior.
 - Bash and Zsh completion work without executing project code.
 - list/show/plan produce valid deterministic JSON.
 - Passive commands never execute repository code.
@@ -611,9 +679,9 @@ Milestone 1 is complete when:
 
 - VS Code launch.json and tasks.json.
 - Eclipse .launch files.
-- DAP and interactive debugging.
+- Built-in DAP, debugger clients and remote listeners.
 - LSP integration.
-- JUnit configuration adapters.
+- JUnit selectors beyond section 8.2.
 - Maven-backed Application and Spring Boot classpath resolution.
 - Android and other plugin types outside section 7.
 - JPMS and custom module paths.

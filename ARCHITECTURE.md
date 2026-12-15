@@ -162,6 +162,16 @@ source project data. Help and completion bypass the execution
 pipeline. Menu choices return to the ordinary show, plan or run
 path with the original invocation's trust flag.
 
+Use an alternate terminal screen on stderr with a pure selection
+model and bounded rendering. Platform adapters read individual
+keys without buffering the child's input. Restore original modes
+before returning a selection. Retain the line picker as a fallback.
+
+Pass workspace opt-in through root detection, discovery and
+completion. Decode only RunManager configurations, carry source
+and persistence metadata on the summary and plan, and reuse the
+same adapter and trust gate for private launches.
+
 Preserve names separately.
 
 If a name matches multiple configurations, return
@@ -208,8 +218,9 @@ The graph should include:
 
 Use verified IntelliJ module metadata when available.
 
-Support conventional root and subproject main-source-set
-naming only when mapping is unambiguous.
+Support conventional root and subproject source-set naming
+only when mapping is unambiguous. Require test for JUnit and
+main for Application and Spring Boot.
 
 Do not blindly strip .main or split dotted names.
 
@@ -245,6 +256,12 @@ Do not parse ordinary Gradle console output as a
 machine-readable protocol.
 
 The probe must preserve classpath order.
+
+For JUnit use test.runtimeClasspath, testClasses and its runtime
+producers. Pass the configured selector as argv to a temporary
+embedded Java source launcher using the project's JUnit Platform
+Launcher API. Keep application and test settings in the same JVM
+model and run the selected Java executable directly.
 
 Ensure build dependencies for project dependency
 artifacts are actually executed; merely requesting

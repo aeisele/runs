@@ -172,6 +172,30 @@ before expanding to other adapters.
    zero and overflow, duplicate and numeric names, ordering across
    files and a real Gradle launch by number.
 
+## Milestone 1I: Keyboard navigation
+
+Use an alternate screen with a highlighted cursor, keyboard
+actions, scrolling, filtering and resize handling. Preserve the
+line menu as fallback. Verify real key input, screen restoration,
+trust, cancellation and child stdin handoff.
+
+## Milestone 1J: Private configurations
+
+Implement [workspace discovery](#private-intellij-idea-run-configurations)
+and verify privacy by default and opt-in launches.
+
+## Milestone 1K: JUnit
+
+Implement [JUnit class and method selection](#intellij-idea-junit-run-configurations)
+using the project's Gradle test runtime and JUnit Platform.
+
+## Milestone 1L: JVM debugging
+
+Add a Debug action and command for the final JVM. Verify a real
+local JDWP attach and resume, non-suspended execution, port and
+conflict validation, trust, and a passive debug plan. Document
+external editor and terminal attachment.
+
 ## Required test matrix
 
 | Scenario | Expected result |
@@ -227,21 +251,19 @@ semantics remain unsupported unless explicitly designed.
 ## Later milestones
 
 - Eclipse Java .launch adapter.
-- [Private IntelliJ IDEA run configurations](#private-intellij-idea-run-configurations).
-- [IntelliJ IDEA JUnit run configurations](#intellij-idea-junit-run-configurations).
 - Maven-backed Application and Spring Boot classpath resolution.
 - DAP integration.
 - Persistent trust management.
 - Editor integrations.
 - Export to existing task runners.
-- Add Debug to the interactive menu when debugger support exists.
+
+## IntelliJ milestone details
 
 ### Private IntelliJ IDEA run configurations
 
 Support project-local configurations that developers keep in
 [`.idea/workspace.xml`](https://www.jetbrains.com/help/idea/run-debug-configuration-java-application.html)
-without sharing them. Milestone 1 continues to read only shared
-`.run/*.run.xml` and `.idea/runConfigurations/*.xml` files.
+without sharing them. Require `--workspace` to include them.
 
 1. Add explicit opt-in discovery of the workspace's `RunManager`
    configurations. Ignore unrelated workspace components. Distinguish
@@ -258,7 +280,7 @@ without sharing them. Milestone 1 continues to read only shared
 
 Support [IntelliJ JUnit configurations](https://www.jetbrains.com/help/idea/run-debug-configuration-junit.html)
 from shared XML and, with the private source enabled, workspace XML.
-JUnit remains deferred in Milestone 1.
+The initial supported subset is defined in SPEC.md section 8.2.
 
 1. Recognize `JUnit` and expose the test selector, module and launch
    settings in list, show, plan and JSON. Start with class and method
@@ -275,9 +297,9 @@ JUnit remains deferred in Milestone 1.
 
 ### Interactive debugging
 
-Extend the Milestone 1H picker with Debug for eligible
-configurations after debugger support is implemented.
-Preserve the same trust, cancellation and automation rules.
+The picker launches a JVM listening for a local debugger. Editor
+adapters remain external. Preserve the same trust, cancellation
+and automation rules.
 
 ## Product validation
 
