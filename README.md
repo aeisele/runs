@@ -313,7 +313,10 @@ could inherit the template's tasks.
 `runs debug <selector> --trust` starts an Application, Spring Boot or JUnit
 JVM with a JDWP listener on `127.0.0.1:5005` and waits for a debugger before
 running any code. Use `--port N` for another port and `--no-suspend` to start
-right away. Attach from your editor or with `jdb -attach 127.0.0.1:5005`.
+right away. Attach from your editor or with
+`jdb -connect com.sun.jdi.SocketAttach:hostname=127.0.0.1,port=5005`. The
+shorter `jdb -attach 127.0.0.1:5005` uses shared memory on Windows and
+fails there.
 The CLI never starts a debugger itself. `runs plan <selector> --debug` shows
 the added `-agentlib:jdwp=…` option without running anything. Build-tool
 configurations and configurations that already load a JDWP agent are

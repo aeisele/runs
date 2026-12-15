@@ -48,17 +48,31 @@ func TestDebug(t *testing.T) {
 		cmd.Wait()
 		t.Fatalf("Expected JVM suspension, received %q: %v %s", line, err, log.String())
 	}
-	debugger := exec.CommandContext(ctx, "jdb", "-attach", "127.0.0.1:"+port)
+	// Name the socket connector: jdb -attach uses shared memory on Windows.
+	// jdb exits 0 even when it cannot attach, so check its transcript.
+	debugger := exec.CommandContext(ctx, "jdb", "-connect", "com.sun.jdi.SocketAttach:hostname=127.0.0.1,port="+port)
 	debugger.Stdin = strings.NewReader("cont\nexit\n")
 	transcript, err := debugger.CombinedOutput()
-	if err != nil {
+	if err != nil || !strings.Contains(string(transcript), "VM Started") {
 		cancel()
-		cmd.Wait()
-		t.Fatalf("jdb: %v %s", err, transcript)
+		t.Fatalf("jdb did not attach: %v %s", err, transcript)
 	}
-	out, err := io.ReadAll(stream)
-	if wait := cmd.Wait(); err != nil || wait != nil || !strings.Contains(string(out), "resource=from the runtime classpath") || !strings.Contains(log.String(), "suspend=true") {
-		t.Fatalf("resume: %v %v %s %s %s", err, wait, transcript, out, log.String())
+	// A JVM that stays suspended outlives a killed runs on Windows and keeps
+	// stdout open. Bound the wait instead of blocking until the test timeout.
+	rest := make(chan []byte, 1)
+	go func() {
+		out, _ := io.ReadAll(stream)
+		rest <- out
+	}()
+	var out []byte
+	select {
+	case out = <-rest:
+	case <-time.After(2 * time.Minute):
+		cancel()
+		t.Fatalf("the JVM did not finish after jdb resumed it: %s %s", transcript, log.String())
+	}
+	if wait := cmd.Wait(); wait != nil || !strings.Contains(string(out), "resource=from the runtime classpath") || !strings.Contains(log.String(), "suspend=true") {
+		t.Fatalf("resume: %v %s %s %s", wait, transcript, out, log.String())
 	}
 	outText, stderr := f.cli(t, 42, "debug", "Exit42", "--port", debugPort(t), "--no-suspend", "--trust")
 	if !strings.Contains(outText, "Listening for transport") || !strings.Contains(stderr, "suspend=false") {

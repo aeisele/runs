@@ -234,7 +234,9 @@ func Main(ctx context.Context, args []string, stdin io.Reader, out, stderr io.Wr
 		fmt.Fprintf(stderr, "Ignoring [%s]  Compile-only dependencies stay off the runtime classpath.\n", display(field))
 	}
 	if debug := plan.Debug; debug != nil {
-		fmt.Fprintf(stderr, "Starting JVM with JDWP on %s (suspend=%t). Attach locally with jdb -attach %s.\n", debug.Address, debug.Suspend, debug.Address)
+		// jdb -attach means shared memory on Windows. Name the socket connector.
+		host, port, _ := strings.Cut(debug.Address, ":")
+		fmt.Fprintf(stderr, "Starting JVM with JDWP on %s (suspend=%t). Attach a debugger, for example\n  jdb -connect com.sun.jdi.SocketAttach:hostname=%s,port=%s\n", debug.Address, debug.Suspend, host, port)
 	}
 	var code int
 	if plan.JUnit != nil {

@@ -41,7 +41,7 @@ var examples = map[string]string{
 	"show":       "Inspect settings and diagnostics without running project code.\n\n  runs show 0\n  runs show \"My App\" --json\n  runs show 'intellij:.run/Example.run.xml#0'",
 	"plan":       "Check static blockers and show deferred steps. No build is started.\n\n  runs plan 0 --json\n  runs plan \"My App\" --module :server",
 	"run":        "Launch a configuration. Review the project before granting --trust for this invocation.\n\n  runs run 0 --trust\n  runs run \"My App\" --trust -- \"extra argument\"",
-	"debug":      "Launch a JVM with JDWP on 127.0.0.1. Wait for attachment by default.\nUse --no-suspend to start immediately. Only debug on a trusted host.\n\n  runs debug 0 --trust\n  jdb -attach 127.0.0.1:5005\n  runs debug 0 --trust --port 6006 --no-suspend",
+	"debug":      "Launch a JVM with JDWP on 127.0.0.1. Wait for attachment by default.\nUse --no-suspend to start immediately. Only debug on a trusted host.\n\n  runs debug 0 --trust\n  jdb -connect com.sun.jdi.SocketAttach:hostname=127.0.0.1,port=5005\n  runs debug 0 --trust --port 6006 --no-suspend",
 	"doctor":     "Check the root, configuration status, wrappers and installed tools without executing them.\n\n  runs doctor --root ./server --json",
 	"completion": "Load completion in the current shell. In Zsh, initialize compinit first.\n\n  eval \"$(runs completion bash)\"\n  source <(runs completion zsh)",
 }
