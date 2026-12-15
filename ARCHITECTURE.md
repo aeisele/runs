@@ -147,6 +147,21 @@ Example:
 
 The final index identifies a configuration within a file.
 
+Assign a separate zero-based list index when collecting the
+decoded configurations across files. The list, doctor, selector
+lookup, completion and menu share discovery order. Resolve
+numeric selectors against the complete slice before applying
+the existing ID and name rules. A menu filters a view of that
+slice and selects from the original scan. No persistent index
+or second discovery pass is needed.
+
+Keep terminal detection, presentation and completion in the CLI.
+Completion scripts request plain candidates from the executable
+and quote them using the shell's completion facilities. Never
+source project data. Help and completion bypass the execution
+pipeline. Menu choices return to the ordinary show, plan or run
+path with the original invocation's trust flag.
+
 Preserve names separately.
 
 If a name matches multiple configurations, return
@@ -325,6 +340,7 @@ cannot cause execution during list/show/plan/doctor.
 Suggested codes:
 
     E_CONFIG_NOT_FOUND
+    E_INDEX_OUT_OF_RANGE
     E_AMBIGUOUS_NAME
     E_INVALID_XML
     E_UNSUPPORTED_TYPE

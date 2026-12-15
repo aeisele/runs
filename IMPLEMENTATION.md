@@ -152,6 +152,26 @@ Tasks:
 9. Cross-compile release binaries.
 10. Write README and compatibility documentation.
 
+## Milestone 1H: CLI usability
+
+Implement the [selector and terminal contract](SPEC.md#selectors)
+before expanding to other adapters.
+
+1. Assign consecutive list numbers starting at zero. Keep full
+   IDs and exact names. Expose indices in human and JSON output.
+2. Provide command-specific help, examples, actionable argument
+   errors, readable tables, empty-state guidance and blocker details.
+3. Offer terminal selection and filtering for bare runs, show and
+   run. Keep explicit invocations and automation prompt-free.
+4. Require the command-line trust flag for every launch. Give
+   untrusted users the selected configuration and retry syntax.
+5. Generate Bash and Zsh completion for commands, valid options,
+   numbers, names and IDs. Respect --root and handle shell syntax
+   safely without executing repository code.
+6. Test real shells, terminal selection, redirected streams, trust,
+   zero and overflow, duplicate and numeric names, ordering across
+   files and a real Gradle launch by number.
+
 ## Required test matrix
 
 | Scenario | Expected result |
@@ -183,6 +203,11 @@ Tasks:
 | Child exits 42 | runs exits 42 |
 | Invalid XML | Structured diagnostic |
 | Windows wrapper arguments | Safely preserved or rejected |
+| List positions | Contiguous from zero, unchanged by menu filters |
+| Numeric names and duplicate names | Reachable by full ID |
+| Missing trust with a numeric selector | Exit 6 with a safe retry command |
+| Help, JSON, pipes and shell completion | No selection prompt or project execution |
+| Terminal cancellation | No launch or persistent state |
 
 ## Milestone 2: VS Code interoperability
 
@@ -209,8 +234,7 @@ semantics remain unsupported unless explicitly designed.
 - Persistent trust management.
 - Editor integrations.
 - Export to existing task runners.
-- Command completion for Bash and Zsh.
-- Interactive text menu for running or debugging configurations.
+- Add Debug to the interactive menu when debugger support exists.
 
 ### Private IntelliJ IDEA run configurations
 
@@ -249,26 +273,11 @@ JUnit remains deferred in Milestone 1.
    exactly which tests ran. Check no-match diagnostics, exit status,
    redaction and passive inspection without IntelliJ.
 
-### Bash and Zsh completion
+### Interactive debugging
 
-Complete subcommands, applicable flags, and configuration
-names or stable IDs from passive discovery. Respect --root,
-handle spaces and shell metacharacters, and distinguish
-duplicate names. Test completion in both shells without
-executing repository code.
-
-### Interactive run and debug menu
-
-After shell completion and debugger support, offer a
-keyboard-driven text menu when a user invokes runs at a
-terminal without selecting a configuration. Allow filtering
-by name, show the kind, source and compatibility of each
-entry, and offer Run or Debug for eligible configurations.
-Explain unavailable actions and allow cancellation without
-side effects. Preserve the explicit trust requirement.
-
-Keep explicit commands, JSON output, shell completion and
-noninteractive invocations free of menus and prompts.
+Extend the Milestone 1H picker with Debug for eligible
+configurations after debugger support is implemented.
+Preserve the same trust, cancellation and automation rules.
 
 ## Product validation
 

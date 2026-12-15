@@ -48,16 +48,64 @@ The CLI should complement, not replace, build tools.
 
     runs list
     runs list --json
-    runs show <name-or-id>
-    runs show <name-or-id> --json
-    runs plan <name-or-id>
-    runs plan <name-or-id> --json
-    runs run <name-or-id> --trust
-    runs run <name-or-id> --trust -- arg1 arg2
+    runs show <selector> [--json]
+    runs plan <selector> [--json]
+    runs run <selector> --trust
+    runs run <selector> --trust -- arg1 arg2
     runs doctor
     runs doctor --json
     runs --version
     runs --help
+    runs <command> --help
+    runs help <command>
+    runs completion bash
+    runs completion zsh
+
+### Selectors
+
+Accept a list number, full textual ID or exact case-sensitive
+name in show, plan and run. Use the same ordered inventory in
+all three commands, list, doctor, menus and shell completion.
+
+- Number configurations consecutively from 0 across all files.
+  Sort by slash-normalized relative file path, then document
+  order. Include unsupported and invalid entries. A file-level
+  diagnostic without a configuration consumes no number.
+- A nonempty string of ASCII digits always selects a decimal
+  position, including leading zeros. Out-of-range positions,
+  including overflow, fail with exit 3 and a useful range or
+  empty-list message. Never fall back to a name.
+- Full IDs take priority over display names. Use a full ID
+  for a numeric name or to disambiguate duplicate names.
+  Keep the existing per-file suffix on each textual ID.
+- Positions can change after additions, deletions, edits or a
+  change of root. Do not persist a number mapping. Recommend
+  full IDs for automation. Filtering never renumbers entries.
+
+For example, `runs show 0` inspects the first entry. `runs run 0`
+selects it but requires `runs run 0 --trust` to execute. Missing
+trust returns exit 6 with the selected configuration and a
+copyable retry command. Preserve the root and launch overrides.
+Never echo private program arguments in a diagnostic. When
+arguments follow `--`, explain where to insert `--trust`.
+
+### Terminal interaction
+
+When stdin, stdout and stderr are terminals, `runs`, `runs show`
+and `runs run` without a selector offer a keyboard-driven picker.
+Bare `runs` offers Show, Plan and Run. Support name filtering,
+display number, kind, source and compatibility, and explain
+blocked choices. Allow cancellation without side effects.
+Keep prompts on stderr and preserve child stdin and stdout.
+Selecting Run never grants trust. Accept `--trust` only from
+the original CLI arguments before `--`. Never prompt for trust.
+
+Explicit selectors, JSON, help, shell completion, other
+commands and redirected streams bypass the picker. Missing
+required arguments produce exit 2 with command-specific usage,
+examples and quoting guidance. `-h` and `--help` work without
+a project. No arguments after the program-argument delimiter
+are interpreted as CLI flags.
 
 Common options where applicable:
 
@@ -85,13 +133,15 @@ Milestone 1.
 Discover configurations and show:
 
 - Stable identifier
+- Zero-based list number
 - Display name
 - Source format and file
 - Configuration kind
 - Support status
 - Blocking diagnostics, if any
 
-Sort deterministically.
+Sort deterministically. Use labelled columns for humans,
+show actionable blockers and explain an empty list.
 
 Discovery must not invoke Gradle, Maven, Java, shell
 scripts, tool managers or repository-defined programs.
@@ -141,6 +191,16 @@ configuration compatibility.
 
 Default doctor is passive. Do not execute repository
 programs or install missing tools.
+
+### completion
+
+Print a script for Bash or Zsh. Installation is manual.
+Complete commands, applicable options, numbers, unique names
+and full IDs using passive discovery with the specified root.
+Avoid ambiguous name suggestions. Preserve spaces and shell
+metacharacters as data. Never evaluate repository content as
+shell source. Stop completion after `--`. Completion and help
+must work without Gradle, Maven, Java or a trusted repository.
 
 ## 6. Repository discovery
 
@@ -418,7 +478,7 @@ repository build logic.
 
 Therefore:
 
-- list, show, plan and default doctor are passive.
+- list, show, plan, default doctor, help and completion are passive.
 - run requires --trust.
 - Trust is invocation-scoped for the proof of concept.
 - Do not prompt in noninteractive execution.
@@ -438,6 +498,7 @@ Example list response:
       "configurations": [
         {
           "id": "intellij:.run/example.run.xml#0",
+          "index": 0,
           "name": "Example",
           "kind": "application",
           "source": ".run/example.run.xml",
@@ -463,6 +524,7 @@ Example plan response:
     {
       "schemaVersion": 1,
       "configurationId": "intellij:.run/example.run.xml#0",
+      "configurationIndex": 0,
       "status": "needs_resolution",
       "requiresTrust": true,
       "steps": [
@@ -491,6 +553,11 @@ Identifiers must be deterministic and unambiguous.
 Names may be used only when they identify exactly one
 configuration.
 
+The additive integer `index` in list, doctor and show and
+`configurationIndex` in plan are positions in the current
+inventory. Always emit zero. Preserve schemaVersion 1 and
+the existing textual IDs. JSON never contains menu output.
+
 ## 14. Exit codes
 
 CLI-generated exit codes:
@@ -514,6 +581,11 @@ Milestone 1 is complete when:
 
 - Shared IntelliJ configurations are discovered.
 - Duplicate names are handled without guessing.
+- Numbers, names and IDs resolve consistently across commands.
+- CLI help and diagnostics include usable examples.
+- Terminal selection, cancellation and redirected operation
+  preserve the trust gate and application streams.
+- Bash and Zsh completion work without executing project code.
 - list/show/plan produce valid deterministic JSON.
 - Passive commands never execute repository code.
 - A Java Gradle Application launches successfully.
