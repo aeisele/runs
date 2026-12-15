@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"io"
 	"maps"
-	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -126,13 +125,14 @@ func table(w io.Writer, rows []model.Summary, menu bool) {
 
 // Quote for POSIX shells or PowerShell. Program arguments may contain
 // secrets, so never put them into a retry diagnostic.
-func retryHint(o options) string {
+func retryHint(o options, executable string) string {
 	if o.overrides.Extra != nil {
 		return "After reviewing the project, repeat the command with --trust immediately before --. Keep the original program arguments."
 	}
 	exe := "runs"
-	if filepath.Base(os.Args[0]) == "runs" {
-		exe = os.Args[0]
+	base := filepath.Base(executable)
+	if base == "runs" || runtime.GOOS == "windows" && strings.EqualFold(base, "runs.exe") {
+		exe = executable
 	}
 	words := []string{exe, "run", o.target, "--trust"}
 	if o.root != "" {
@@ -145,7 +145,7 @@ func retryHint(o options) string {
 		words = append(words, "--java-home", o.overrides.JavaHome)
 	}
 	for i, word := range words {
-		if display(word) != word {
+		if display(word) != word || runtime.GOOS == "windows" && strings.ContainsAny(word, "‘’‚‛") {
 			return "After reviewing the project, repeat the command with --trust."
 		}
 		if strings.Trim(word, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-./_:") != "" {
@@ -155,6 +155,10 @@ func retryHint(o options) string {
 			}
 			words[i] = "'" + strings.ReplaceAll(word, "'", escape) + "'"
 		}
+	}
+	if runtime.GOOS == "windows" && strings.HasPrefix(words[0], "'") {
+		// PowerShell needs its call operator for a quoted executable path.
+		words[0] = "& " + words[0]
 	}
 	return "After reviewing the project, retry with\n  " + strings.Join(words, " ")
 }

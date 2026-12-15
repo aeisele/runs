@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -107,6 +108,15 @@ func TestUsageAndHelp(t *testing.T) {
 }
 
 func TestUntrustedRetry(t *testing.T) {
+	exe := "./my tools/runs"
+	want := "'./my tools/runs' run 0 --trust --root 'Kate'\\''s project'"
+	if runtime.GOOS == "windows" {
+		exe = `C:\my tools\runs.exe`
+		want = `& 'C:\my tools\runs.exe' run 0 --trust --root 'Kate''s project'`
+	}
+	if hint := retryHint(options{target: "0", root: "Kate's project"}, exe); !strings.HasSuffix(hint, want) {
+		t.Fatal(hint)
+	}
 	root := filepath.Join("..", "..", "testdata", "gradle-java")
 	_, stderr := invoke(t, 6, "--root", root, "run", "0", "--module", ":")
 	for _, part := range []string{`Selected [0] "Example"`, "runs run 0 --trust --root", "--module :"} {

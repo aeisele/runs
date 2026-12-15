@@ -187,7 +187,7 @@ func Main(ctx context.Context, args []string, stdin io.Reader, out, stderr io.Wr
 	}
 	if o.command != "run" || !o.trust {
 		message := fmt.Sprintf("Selected [%d] %q. Running it can execute arbitrary repository code.", spec.Index, spec.Name)
-		d := model.Error("E_TRUST_REQUIRED", message, retryHint(o))
+		d := model.Error("E_TRUST_REQUIRED", message, retryHint(o, os.Args[0]))
 		return fail(6, append([]model.Diagnostic{d}, plan.Diagnostics...)...)
 	}
 	if plan.Blocked {
