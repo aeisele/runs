@@ -52,12 +52,79 @@ Do not silently resolve contradictory requirements.
 3. Add unit and integration tests.
 4. Run formatting, tests and static analysis.
 5. Document supported and unsupported behavior.
-6. Report deviations from the specification.
+6. For a major implementation step, run the adversarial
+   review below and resolve its findings.
+7. Report deviations from the specification.
 
 Use gofmt, go test ./... and go vet ./....
 
 Keep network-dependent integration tests opt-in.
 Do not claim platform support solely from cross-compilation.
+
+## Adversarial review
+
+An independent reviewer must check every major implementation
+step before it is reported as done or committed.
+
+A major implementation step is a milestone or HANDOFF
+assignment, a new command or feature, or any change to
+discovery, parsing, normalization, planning, resolution,
+execution, trust, debugging or JSON output.
+Documentation-only changes, typo fixes and purely
+mechanical refactors are exempt.
+
+The reviewer is Codex with model gpt-6.3-astra at xhigh
+reasoning effort, run read-only. Do not substitute a
+Claude subagent, a self-review, another model or a lower
+effort. If Codex is unavailable or fails, say so in the
+report and never present the step as reviewed.
+
+Run it from the repository root after formatting, tests
+and static analysis pass. Pass the model and effort
+explicitly; do not rely on the user's Codex config.
+`codex review` cannot combine a diff target with custom
+instructions, so use `codex exec` with the brief on stdin.
+Replace <scope> with what to review, for example
+"the uncommitted changes, including untracked files" or
+"the commits in <base>..HEAD":
+
+    codex exec -m gpt-6.3-astra \
+      -c model_reasoning_effort=xhigh \
+      -s read-only --ephemeral \
+      -o <result file outside the repository> - <<'EOF'
+    You are an adversarial reviewer for the runs project.
+    Review <scope>. Read AGENTS.md and SPEC.md first;
+    SPEC.md is normative. Assume the change is wrong
+    and try to break it. Do not modify any files.
+
+    Check especially:
+    - deviations from SPEC.md or ARCHITECTURE.md;
+    - behavior on Windows and macOS, not only Linux:
+      paths, quoting, line endings, process handling;
+    - repository code run during passive discovery
+      or without explicit trust;
+    - arguments turned into shell strings;
+    - execution-relevant settings silently dropped;
+    - environment values or secrets written to output;
+    - incompatible changes to the JSON output;
+    - missing or weak tests and untested error paths.
+
+    For each finding give file:line, a severity
+    (blocking, should-fix or nit), a concrete failure
+    scenario and a suggested fix. Report only what the
+    code supports. If there is nothing, say
+    "no findings".
+    EOF
+
+An xhigh review can take many minutes: run it in the
+background and read the result file when it finishes.
+
+Triage every finding yourself. The reviewer can be wrong,
+and SPEC.md decides disputes. Fix valid findings, rerun
+the checks, then rerun the review once if any blocking
+finding was fixed. Do not loop on disagreements: report
+them. The final report lists each finding with what was
+done about it, or the reason it was rejected.
 
 ## Scope discipline
 
