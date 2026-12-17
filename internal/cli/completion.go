@@ -50,7 +50,7 @@ func complete(out io.Writer, words []string) {
 			}
 		case "--workspace":
 			workspace = true
-		case "--trust", "--json", "--debug", "--no-suspend", "--ignore-unsupported":
+		case "--batch", "--quiet", "--json", "--no-suspend", "--ignore-unsupported":
 		default:
 			if command == "" {
 				command = word
@@ -63,23 +63,18 @@ func complete(out io.Writer, words []string) {
 		flags := []string{"--help"}
 		switch command {
 		case "":
-			flags = append(flags, "--root", "--version", "--workspace", "--trust", "--ignore-unsupported")
+			flags = append(flags, "--root", "--version", "--workspace", "--ignore-unsupported")
 		case "list", "doctor", "show":
 			flags = append(flags, "--root", "--json", "--workspace")
-		case "run", "plan", "debug":
-			flags = append(flags, "--root", "--workspace")
-			if command != "plan" {
-				flags = append(flags, "--trust")
-			} else {
-				flags = append(flags, "--json")
+		case "run", "debug":
+			flags = append(flags, "--root", "--workspace", "--batch")
+			if slices.Contains(words, "--batch") {
+				flags = append(flags, "--quiet")
 			}
 			flags = append(flags, "--ignore-unsupported")
 			if !buildTarget(root, target, workspace) {
 				flags = append(flags, "--java-home", "--module")
-				if command == "plan" {
-					flags = append(flags, "--debug")
-				}
-				if command == "debug" || slices.Contains(words, "--debug") {
+				if command == "debug" {
 					flags = append(flags, "--port", "--no-suspend")
 				}
 			}
@@ -96,7 +91,7 @@ func complete(out io.Writer, words []string) {
 		suggest(commands...)
 	case "completion":
 		suggest("bash", "zsh")
-	case "show", "plan", "run", "debug":
+	case "show", "run", "debug":
 		dir, err := discovery.Root(".", root, workspace)
 		if err != nil {
 			return

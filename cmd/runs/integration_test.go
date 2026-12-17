@@ -80,7 +80,7 @@ func (f fixture) cli(t *testing.T, code int, args ...string) (string, string) {
 
 func TestKotlin(t *testing.T) {
 	f := integration(t, "gradle-kotlin")
-	out, _ := f.cli(t, 0, "run", "Greeting", "--trust")
+	out, _ := f.cli(t, 0, "run", "Greeting", "--batch")
 	if out != "Kotlin hello world on Java 21\n" {
 		t.Fatal(out)
 	}
@@ -88,7 +88,7 @@ func TestKotlin(t *testing.T) {
 
 func TestMultiProject(t *testing.T) {
 	f := integration(t, "gradle-multi")
-	_, stderr := f.cli(t, 5, "run", "Ambiguous", "--trust")
+	_, stderr := f.cli(t, 5, "run", "Ambiguous", "--batch")
 	if !strings.Contains(stderr, "E_MODULE_AMBIGUOUS") || !strings.Contains(stderr, ":app, :other:app") {
 		t.Fatal(stderr)
 	}
@@ -97,7 +97,7 @@ func TestMultiProject(t *testing.T) {
 		t.Fatal("built before module selection")
 	}
 	for _, args := range [][]string{{"Multi"}, {"Ambiguous", "--module", ":app"}} {
-		out, _ := f.cli(t, 0, append([]string{"run", "--trust"}, args...)...)
+		out, _ := f.cli(t, 0, append([]string{"run", "--batch"}, args...)...)
 		if out != "dependency=passed\napp resource\nlibrary resource\njava=21\n" {
 			t.Fatalf("runtime classpath: %q", out)
 		}
@@ -106,7 +106,7 @@ func TestMultiProject(t *testing.T) {
 		}
 	}
 	f.write(t, "app/build.gradle", "java.toolchain.languageVersion = JavaLanguageVersion.of(99)\n")
-	_, stderr = f.cli(t, 5, "run", "Multi", "--trust")
+	_, stderr = f.cli(t, 5, "run", "Multi", "--batch")
 	if !strings.Contains(stderr, "E_GRADLE_PROBE_FAILED") || !strings.Contains(stderr, "99") {
 		t.Fatal(stderr)
 	}
@@ -118,7 +118,7 @@ func TestSpringBoot(t *testing.T) {
 		{"Profiles", "profiles=dev,local\nresource=local\nvalue=from XML\ncli=argument\njmx=false\noptimized=false\n"},
 		{"Defaults", "profiles=\nresource=base\nvalue=base\ncli=base\njmx=false\noptimized=false\n"},
 	} {
-		out, _ := f.cli(t, 0, "run", tc.name, "--trust")
+		out, _ := f.cli(t, 0, "run", tc.name, "--batch")
 		if !strings.HasSuffix(out, tc.want) {
 			t.Fatalf("Spring Environment for %s: %q", tc.name, out)
 		}
@@ -130,18 +130,18 @@ func TestSpringBoot(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.write(t, "build.gradle", string(build)+"dependencies { compileOnly 'org.projectlombok:lombok:1.18.36' }\n")
-	_, stderr := f.cli(t, 4, "run", "Defaults", "--trust")
+	_, stderr := f.cli(t, 4, "run", "Defaults", "--batch")
 	if !strings.Contains(stderr, "E_UNSUPPORTED_PROVIDED_SCOPE") || !strings.Contains(stderr, "--ignore-unsupported") {
 		t.Fatal(stderr)
 	}
-	out, stderr := f.cli(t, 0, "run", "Defaults", "--trust", "--ignore-unsupported")
+	out, stderr := f.cli(t, 0, "run", "Defaults", "--batch", "--ignore-unsupported")
 	if !strings.HasSuffix(out, "profiles=\nresource=base\nvalue=base\ncli=base\njmx=false\noptimized=false\n") || !strings.Contains(stderr, "Ignoring [INCLUDE_PROVIDED_SCOPE]") {
 		t.Fatal(out, stderr)
 	}
 	// A WAR puts providedRuntime on the Gradle runtime classpath even
 	// when the IntelliJ configuration explicitly excludes provided scope.
 	f.write(t, "build.gradle", "plugins { id 'war' }\ndependencies { providedRuntime files('provided.jar') }\n")
-	_, stderr = f.cli(t, 4, "run", "Profiles", "--trust")
+	_, stderr = f.cli(t, 4, "run", "Profiles", "--batch")
 	if !strings.Contains(stderr, "E_UNSUPPORTED_PROVIDED_SCOPE") || !strings.Contains(stderr, "providedRuntime") {
 		t.Fatal(stderr)
 	}
@@ -173,9 +173,18 @@ func TestBuildWrappers(t *testing.T) {
 				t.Fatalf("generate wrapper: %v\n%s", err, data)
 			}
 			t.Setenv("BUILD_MODE", "parent")
-			_, stderr := f.cli(t, 0, "run", tc.config, "--trust")
-			if !strings.Contains(stderr, "Using the repository wrapper") {
-				t.Fatal("did not select wrapper")
+			wrapper := tc.direct[0]
+			if runtime.GOOS == "windows" {
+				wrapper += map[string]string{"gradlew": ".bat", "mvnw": ".cmd"}[wrapper]
+			}
+			_, stderr := f.cli(t, 0, "run", tc.config, "--batch")
+			// The project path contains spaces, so the summary quotes it.
+			display := tc.direct[1]
+			if strings.Contains(display, " ") {
+				display = "'" + display + "'"
+			}
+			if !strings.Contains(stderr, "The repository wrapper may download") || !strings.Contains(stderr, wrapper+"' "+display) {
+				t.Fatal("did not select wrapper", stderr)
 			}
 			marker := filepath.Join(f.root, tc.marker)
 			data, err := os.ReadFile(marker)
@@ -186,10 +195,6 @@ func TestBuildWrappers(t *testing.T) {
 			// it to regenerate the output, even on an incremental build.
 			if err := os.Remove(marker); err != nil {
 				t.Fatal(err)
-			}
-			wrapper := tc.direct[0]
-			if runtime.GOOS == "windows" {
-				wrapper += map[string]string{"gradlew": ".bat", "mvnw": ".cmd"}[wrapper]
 			}
 			t.Setenv("BUILD_MODE", "configured")
 			direct, d := command.New(context.Background(), filepath.Join(f.root, wrapper), tc.direct[1:], f.root)

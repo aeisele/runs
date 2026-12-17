@@ -30,7 +30,7 @@ func TestDebug(t *testing.T) {
 	port := debugPort(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, f.binary, "debug", "Example", "--trust", "--port", port)
+	cmd := exec.CommandContext(ctx, f.binary, "debug", "Example", "--batch", "--port", port)
 	cmd.Dir = f.root
 	var log bytes.Buffer
 	cmd.Stderr = &log
@@ -71,11 +71,11 @@ func TestDebug(t *testing.T) {
 		cancel()
 		t.Fatalf("the JVM did not finish after jdb resumed it: %s %s", transcript, log.String())
 	}
-	if wait := cmd.Wait(); wait != nil || !strings.Contains(string(out), "resource=from the runtime classpath") || !strings.Contains(log.String(), "suspend=true") {
+	if wait := cmd.Wait(); wait != nil || !strings.Contains(string(out), "resource=from the runtime classpath") || !strings.Contains(log.String(), "suspend=y,address=127.0.0.1:"+port) {
 		t.Fatalf("resume: %v %s %s %s", wait, transcript, out, log.String())
 	}
-	outText, stderr := f.cli(t, 42, "debug", "Exit42", "--port", debugPort(t), "--no-suspend", "--trust")
-	if !strings.Contains(outText, "Listening for transport") || !strings.Contains(stderr, "suspend=false") {
+	outText, stderr := f.cli(t, 42, "debug", "Exit42", "--port", debugPort(t), "--no-suspend", "--batch")
+	if !strings.Contains(outText, "Listening for transport") || !strings.Contains(stderr, "suspend=n,address=127.0.0.1:") {
 		t.Fatal(outText, stderr)
 	}
 }

@@ -23,12 +23,15 @@ func New(ctx context.Context, exe string, args []string, dir string) (*exec.Cmd,
 	return cmd, nil
 }
 
+// batchFlags disable AutoRun commands and delayed expansion.
+var batchFlags = []string{"/d", "/v:off", "/s", "/c"}
+
 // cmd.exe /s strips the outer pair of quotes. Keep the executable and
 // every argument individually quoted inside that pair. Reject characters
 // interpreted during expansion, reparsing or forwarding via %*.
 func batchLine(exe string, args []string, dir string) (string, *model.Diagnostic) {
 	var line strings.Builder
-	line.WriteString(`cmd.exe /d /v:off /s /c "`)
+	line.WriteString("cmd.exe " + strings.Join(batchFlags, " ") + ` "`)
 	for i, word := range append([]string{exe}, args...) {
 		if strings.HasPrefix(dir, `\\`) || word == "" || strings.ContainsAny(word, `"%!^&|<>()`) || strings.ContainsFunc(word, unicode.IsControl) || strings.HasSuffix(word, `\`) {
 			d := model.Error("E_UNSUPPORTED_WRAPPER_ARGUMENT", "Cannot safely pass this directory or argument through a Windows batch file.", "Use a local path, nonempty arguments and no shell metacharacters, quotes or trailing backslashes.")

@@ -3,10 +3,6 @@ package cli
 import (
 	"fmt"
 	"io"
-	"maps"
-	"path/filepath"
-	"runtime"
-	"slices"
 	"strings"
 	"text/tabwriter"
 	"unicode"
@@ -66,14 +62,7 @@ func detail(w io.Writer, label, value string) {
 }
 
 func environment(w io.Writer, env model.Environment, inherit bool) {
-	policy := "inherit parent"
-	if !inherit {
-		policy = "start empty"
-	}
-	if len(env) != 0 {
-		policy += fmt.Sprintf(", override %q", slices.Sorted(maps.Keys(env)))
-	}
-	detail(w, "Environment", policy)
+	detail(w, "Environment", environmentText(env, inherit))
 }
 
 func application(w io.Writer, app *model.Application) {
@@ -142,62 +131,4 @@ func table(w io.Writer, rows []model.Summary) {
 		fmt.Fprintf(t, "%d\t%s\t%s\t%s\t%s\n", s.Index, display(s.Name), kind(s), display(status), display(source))
 	}
 	t.Flush()
-}
-
-// Quote for POSIX shells or PowerShell. Program arguments may contain
-// secrets, so never put them into a retry diagnostic.
-func retryHint(o options, executable string) string {
-	if o.overrides.Extra != nil {
-		return "After reviewing the project, repeat the command with --trust immediately before --. Keep the original program arguments."
-	}
-	exe := "runs"
-	base := filepath.Base(executable)
-	if base == "runs" || runtime.GOOS == "windows" && strings.EqualFold(base, "runs.exe") {
-		exe = executable
-	}
-	verb := "run"
-	if o.command == "debug" {
-		verb = "debug"
-	}
-	words := []string{exe, verb, o.target, "--trust"}
-	if o.workspace {
-		words = append(words, "--workspace")
-	}
-	if o.overrides.IgnoreUnsupported {
-		words = append(words, "--ignore-unsupported")
-	}
-	if d := o.overrides.Debug; d != nil {
-		if d.Address != "127.0.0.1:5005" {
-			words = append(words, "--port", strings.TrimPrefix(d.Address, "127.0.0.1:"))
-		}
-		if !d.Suspend {
-			words = append(words, "--no-suspend")
-		}
-	}
-	if o.root != "" {
-		words = append(words, "--root", o.root)
-	}
-	if o.overrides.Module != "" {
-		words = append(words, "--module", o.overrides.Module)
-	}
-	if o.overrides.JavaHome != "" {
-		words = append(words, "--java-home", o.overrides.JavaHome)
-	}
-	for i, word := range words {
-		if display(word) != word || runtime.GOOS == "windows" && strings.ContainsAny(word, "‘’‚‛") {
-			return "After reviewing the project, repeat the command with --trust."
-		}
-		if strings.Trim(word, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-./_:") != "" {
-			escape := `'\''`
-			if runtime.GOOS == "windows" {
-				escape = "''"
-			}
-			words[i] = "'" + strings.ReplaceAll(word, "'", escape) + "'"
-		}
-	}
-	if runtime.GOOS == "windows" && strings.HasPrefix(words[0], "'") {
-		// PowerShell needs its call operator for a quoted executable path.
-		words[0] = "& " + words[0]
-	}
-	return "After reviewing the project, retry with\n  " + strings.Join(words, " ")
 }

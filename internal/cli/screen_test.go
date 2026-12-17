@@ -34,7 +34,7 @@ func TestScreenNavigation(t *testing.T) {
 	if p.action() != "debug" {
 		t.Fatal(p.action())
 	}
-	for _, key := range []string{"right", "\t", "right", "/", "P", " ", "2", "1", "\x7f", "5", "\r"} {
+	for _, key := range []string{"right", "\t", "/", "P", " ", "2", "1", "\x7f", "5", "\r"} {
 		if p.handle(key) {
 			t.Fatal(key)
 		}
@@ -77,7 +77,7 @@ func TestScreenSafety(t *testing.T) {
 	if p.handle("esc") || !p.handle("esc") || p.accepted {
 		t.Fatal("escape did not clear and cancel")
 	}
-	if !newPicker(r, options{trust: true}).handle("\x03") {
+	if !newPicker(r, options{}).handle("\x03") {
 		t.Fatal("Ctrl-C did not cancel")
 	}
 }

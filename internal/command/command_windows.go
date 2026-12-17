@@ -12,6 +12,22 @@ import (
 	"runs/internal/model"
 )
 
+func interpreter() (string, bool) {
+	root := os.Getenv("SystemRoot")
+	return filepath.Join(root, "System32", "cmd.exe"), filepath.IsAbs(root)
+}
+
+// Interpreter returns the program and options that start exe ahead of
+// it: cmd.exe for a batch wrapper, otherwise nothing.
+func Interpreter(exe string) []string {
+	switch strings.ToLower(filepath.Ext(exe)) {
+	case ".cmd", ".bat":
+		shell, _ := interpreter()
+		return append([]string{shell}, batchFlags...)
+	}
+	return nil
+}
+
 func prepare(ctx context.Context, exe string, args []string, dir string) (*exec.Cmd, *model.Diagnostic) {
 	switch strings.ToLower(filepath.Ext(exe)) {
 	case ".cmd", ".bat":
@@ -19,12 +35,12 @@ func prepare(ctx context.Context, exe string, args []string, dir string) (*exec.
 		if d != nil {
 			return nil, d
 		}
-		root := os.Getenv("SystemRoot")
-		if !filepath.IsAbs(root) {
+		shell, ok := interpreter()
+		if !ok {
 			d := model.Error("E_TOOL_NOT_FOUND", "Cannot locate Windows command interpreter.", "Set SystemRoot to the Windows directory.")
 			return nil, &d
 		}
-		cmd := exec.CommandContext(ctx, filepath.Join(root, "System32", "cmd.exe"))
+		cmd := exec.CommandContext(ctx, shell)
 		cmd.SysProcAttr = &syscall.SysProcAttr{CmdLine: line}
 		return cmd, nil
 	case ".exe", ".com":

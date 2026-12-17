@@ -57,35 +57,30 @@ type Invocation struct {
 	InheritEnv bool              `json:"inheritEnv"`
 }
 
+// Plan is internal. show renders it and run prints it as the launch summary.
+// Only Steps reach JSON, through show's launch object.
 type Plan struct {
-	SchemaVersion      int                `json:"schemaVersion"`
-	ConfigurationID    string             `json:"configurationId"`
-	ConfigurationIndex int                `json:"configurationIndex"`
-	Source             string             `json:"source"`
-	Workspace          string             `json:"workspace,omitempty"`
-	Debug              *Debug             `json:"debug,omitempty"`
-	JUnit              *model.JUnit       `json:"junit,omitempty"`
-	Status             string             `json:"status"`
-	IgnoreUnsupported  bool               `json:"ignoreUnsupported,omitempty"`
-	RequiresTrust      bool               `json:"requiresTrust"`
-	Blocked            bool               `json:"blocked"`
-	Steps              []Step             `json:"steps"`
-	Diagnostics        []model.Diagnostic `json:"diagnostics"`
+	Debug             *Debug
+	JUnit             *model.JUnit
+	Status            string
+	IgnoreUnsupported bool
+	Blocked           bool
+	Steps             []Step
+	Diagnostics       []model.Diagnostic
 
-	ExitCode    int                `json:"-"`
-	Root        string             `json:"projectRoot"`
-	Gradle      string             `json:"-"`
-	ProjectPath string             `json:"-"`
-	Java        string             `json:"-"`
-	App         *model.Application `json:"-"`
-	Invocation  *Invocation        `json:"-"`
-	Wrapper     bool               `json:"-"`
+	ExitCode    int
+	Root        string
+	Gradle      string
+	ProjectPath string
+	Java        string
+	App         *model.Application
+	Invocation  *Invocation
+	Wrapper     bool
 }
 
 func New(spec model.RunSpec, tools Tools, overrides Overrides) Plan {
-	p := Plan{SchemaVersion: 1, ConfigurationID: spec.ID, ConfigurationIndex: spec.Index, Status: spec.Status,
-		Source: spec.Source, Workspace: spec.Workspace, Debug: overrides.Debug, JUnit: spec.JUnit,
-		RequiresTrust: true, Steps: []Step{}, Diagnostics: slices.Clone(spec.Diagnostics),
+	p := Plan{Status: spec.Status, Debug: overrides.Debug, JUnit: spec.JUnit,
+		Steps: []Step{}, Diagnostics: slices.Clone(spec.Diagnostics),
 		Root: spec.ProjectRoot, ProjectPath: overrides.Module, IgnoreUnsupported: overrides.IgnoreUnsupported}
 	// Drop settings the adapter marked as ignorable. The plan keeps them
 	// as warnings so callers can report exactly what is not applied.

@@ -64,7 +64,7 @@ exec gradle --offline "$@"
 	t.Setenv("TMPDIR", filepath.Join(project, "work dir"))
 	run := func(code int, name string, args ...string) string {
 		t.Helper()
-		cmd := exec.Command(binary, append([]string{"run", name, "--trust"}, args...)...)
+		cmd := exec.Command(binary, append([]string{"run", name, "--batch"}, args...)...)
 		cmd.Dir = filepath.Join(project, "src")
 		var stdout, stderr bytes.Buffer
 		cmd.Stdout, cmd.Stderr = &stdout, &stderr
@@ -83,7 +83,7 @@ exec gradle --offline "$@"
 	}
 	// The first entry in discovery order is Example. Its full ID ends in
 	// #0, as does Exit42's ID in a separate file.
-	got := run(0, "0", "--", "extra arg", "", "*", "--trust", ".gitkee?", `a*\`, `a"b`)
+	got := run(0, "0", "--", "extra arg", "", "*", "--batch", ".gitkee?", `a*\`, `a"b`)
 	want := fmt.Sprintf(`arg[0]=<--message>
 arg[1]=<hello world>
 arg[2]=<>
@@ -91,7 +91,7 @@ arg[3]=<%s/data>
 arg[4]=<extra arg>
 arg[5]=<>
 arg[6]=<*>
-arg[7]=<--trust>
+arg[7]=<--batch>
 arg[8]=<.gitkee?>
 arg[9]=<a*\>
 arg[10]=<a"b>

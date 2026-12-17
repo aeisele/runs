@@ -48,7 +48,7 @@ func environment(parent []string, overrides model.Environment, windows bool) []s
 }
 
 func Launch(ctx context.Context, rt gradle.Runtime, app model.Application, stdin io.Reader, stdout, stderr io.Writer) (int, *model.Diagnostic) {
-	args := append(slices.Clone(app.VMArgs), "-cp", rt.Classpath, app.MainClass)
+	args := append(slices.Clone([]string(app.VMArgs)), "-cp", rt.Classpath, app.MainClass)
 	args = append(args, app.ProgramArgs...)
 	return Run(ctx, planner.Invocation{Executable: rt.Java, Args: args, WorkingDir: app.WorkingDir, Env: app.Env, InheritEnv: app.InheritEnv}, stdin, stdout, stderr)
 }

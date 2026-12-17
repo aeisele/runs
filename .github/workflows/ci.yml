@@ -59,7 +59,7 @@ jobs:
         with:
           gradle-version: '9.2.1'
           cache-disabled: true
-      - name: Run trusted fixtures
+      - name: Run integration fixtures
         env:
           RUNS_GRADLE_TEST: '1'
           RUNS_INTEGRATION: '1'

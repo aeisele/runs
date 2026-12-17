@@ -106,9 +106,9 @@ func (a *adapter) buildConfig(n *node, tool, factory, settings string) {
 			if c.attrs["v"] != "2" {
 				a.unsupported("method@v")
 			}
-			for _, op := range c.children {
+			for i, op := range c.children {
 				if op.name != "option" || op.attrs["enabled"] != "false" {
-					a.skip("E_UNSUPPORTED_BEFORE_STEP", "method", "Build-tool configurations cannot run before-launch steps. They are skipped when ignored.")
+					a.skip("E_UNSUPPORTED_BEFORE_STEP", beforeStep(i, op), "Build-tool configurations cannot run before-launch steps. They are skipped when ignored.")
 				}
 			}
 		case "ExternalSystemDebugServerProcess", "ExternalSystemReattachDebugProcess", "ExternalSystemDebugDisabled",

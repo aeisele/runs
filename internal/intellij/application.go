@@ -325,8 +325,13 @@ func (a *adapter) application(n *node, factory, mainField string) {
 // Coverage filters apply only to the IDE's coverage runner. Validate the
 // shape narrowly so an unfamiliar extension still blocks a normal run.
 func (a *adapter) extension(n *node) {
-	if n.attrs["name"] != "coverage" {
-		a.unsupported("extension")
+	if name := n.attrs["name"]; name != "coverage" {
+		// Name the extension, so that two dropped ones stay apart.
+		field := "extension"
+		if plainName.MatchString(name) {
+			field += "/" + name
+		}
+		a.unsupported(field)
 		return
 	}
 	a.check(n, true, "name")
@@ -377,15 +382,35 @@ func (a *adapter) putEnv(env model.Environment, name, value string) {
 	env[name] = a.expand("envs", value)
 }
 
+// plainName matches IntelliJ identifiers such as RunConfigurationTask,
+// Gradle.BeforeRunTask or an extension name. Only these are safe to show
+// in a diagnostic field.
+var plainName = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_.-]{0,63}$`)
+
+// beforeStep names the before-launch task at position i, so that each
+// dropped task gets its own diagnostic: method#1/RunConfigurationTask.
+// Only the task type is shown. Its attributes, such as a Gradle task
+// list, can carry values and stay out of the output.
+func beforeStep(i int, n *node) string {
+	name := n.attrs["name"]
+	if n.name != "option" {
+		name = n.name
+	}
+	if !plainName.MatchString(name) {
+		return fmt.Sprintf("method#%d", i)
+	}
+	return fmt.Sprintf("method#%d/%s", i, name)
+}
+
 func (a *adapter) before(n *node) {
 	a.check(n, true, "v")
 	if n.attrs["v"] != "2" {
 		a.skip("E_UNSUPPORTED_BEFORE_STEP", "method@v", "Legacy before-launch lists can inherit IDE template tasks. Use an explicit version 2 list.")
 	}
 	a.Application.Build = false
-	for _, c := range n.children {
+	for i, c := range n.children {
 		if c.name != "option" {
-			a.unsupported("method/" + c.name)
+			a.skip("E_UNSUPPORTED_BEFORE_STEP", beforeStep(i, c), "Only an enabled Make step is supported. Other before-launch tasks are skipped when ignored.")
 			continue
 		}
 		if c.attrs["name"] == "Make" && !a.once("method.Make") {
@@ -395,7 +420,7 @@ func (a *adapter) before(n *node) {
 			continue
 		}
 		if c.attrs["name"] != "Make" || c.attrs["enabled"] != "true" {
-			a.skip("E_UNSUPPORTED_BEFORE_STEP", "method", "Only an enabled Make step is supported. Other before-launch tasks are skipped when ignored.")
+			a.skip("E_UNSUPPORTED_BEFORE_STEP", beforeStep(i, c), "Only an enabled Make step is supported. Other before-launch tasks are skipped when ignored.")
 			continue
 		}
 		a.check(c, false, "name", "enabled")

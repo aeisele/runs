@@ -6,3 +6,4 @@ import "os"
 
 func terminal(any) bool                   { return false }
 func openScreen(in, out *os.File) *screen { return nil }
+func openKeys(*os.File, bool) *screen     { return nil }

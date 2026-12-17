@@ -28,8 +28,8 @@ runs should reuse that existing intent.
 
 - Discover existing named run configurations.
 - Explain what each configuration does.
-- Translate supported configurations into execution plans.
-- Execute those plans without an IDE.
+- Show exactly what a launch will execute before it starts.
+- Execute supported configurations without an IDE.
 - Provide deterministic machine-readable interfaces.
 - Explicitly identify unsupported configurations.
 - Preserve execution semantics within the supported subset.
@@ -46,29 +46,43 @@ The CLI should complement, not replace, build tools.
 
 ## 4. CLI contract
 
-    runs list
-    runs list --workspace
-    runs list --json
+    runs
+    runs list [--json]
     runs show <selector> [--json]
-    runs plan <selector> [--json]
-    runs run <selector> --trust
-    runs debug <selector> --trust [--port <number>] [--no-suspend]
-    runs plan <selector> --debug [--port <number>] [--no-suspend]
-    runs run <selector> --trust -- arg1 arg2
-    runs run <selector> --trust --ignore-unsupported
-    runs doctor
-    runs doctor --json
-    runs --version
-    runs --help
+    runs run <selector> [-- arg1 arg2]
+    runs debug <selector> [--port <number>] [--no-suspend]
+    runs doctor [--json]
+    runs completion bash|zsh
+    runs help [command]
     runs <command> --help
-    runs help <command>
-    runs completion bash
-    runs completion zsh
+    runs --version
+
+Common options where applicable:
+
+    --root <directory>
+    --workspace
+    --json
+    --batch
+    --quiet
+    --java-home <directory>
+    --module <gradle-project-path>
+    --ignore-unsupported
+
+An explicit --root overrides automatic root discovery.
+
+--module is an invocation-level override for Application,
+Spring Boot and JUnit configurations. It is not persisted to
+the repository.
+
+Arguments after -- append to configured program arguments
+for Application and Spring Boot configurations. Reject
+trailing arguments for JUnit and build-tool configurations in
+Milestone 1.
 
 ### Selectors
 
 Accept a list number, full textual ID or exact case-sensitive
-name in show, plan, run and debug. Use the same ordered inventory
+name in show, run and debug. Use the same ordered inventory
 in these commands, list, doctor, menus and shell completion.
 
 - Number configurations consecutively from 0 across all files.
@@ -85,68 +99,101 @@ in these commands, list, doctor, menus and shell completion.
 - Positions can change after additions, deletions, edits or a
   change of root. Do not persist a number mapping. Recommend
   full IDs for automation. Filtering never renumbers entries.
-  Including the workspace can change positions. Keep the same
-  source flags when retrying a launch.
+  Including the workspace can change positions. Pass the same
+  --root and --workspace to every command that uses a number.
 
-For example, `runs show 0` inspects the first entry. `runs run 0`
-selects it but requires `runs run 0 --trust` to execute. Missing
-trust returns exit 6 with the selected configuration and a
-copyable retry command. Preserve the root and launch overrides.
-Never echo private program arguments in a diagnostic. When
-arguments follow `--`, explain where to insert `--trust`.
+For example, `runs show 0` inspects the first entry and
+`runs run 0` launches it.
+
+### Interactive and batch sessions
+
+run and debug behave like an IDE's Run and Debug buttons.
+The user selects a configuration, sees what will execute,
+starts it and watches its output.
+
+A session is interactive unless `--batch` is given. Never
+infer batch mode from redirected streams or environment
+variables.
+
+Before run or debug starts any process, including a
+repository wrapper or a Gradle query, print a launch
+summary on stderr:
+
+- The list number, name and full ID of the configuration.
+- In order, each process runs will start, with its
+  executable, working directory and environment changes.
+- The complete argument array of the configured build
+  command or the final JVM. For a Gradle query that
+  prepares a JVM launch, the executable, directory and what
+  it builds and resolves suffice.
+- Values a build tool determines during the launch, such
+  as the Gradle-selected Java or the runtime classpath,
+  marked as pending instead of guessed.
+- The debug endpoint with an example attach command.
+- Every setting dropped by --ignore-unsupported.
+
+Quote arguments for display only. Redact secrets and
+environment values as described in section 8. If static
+diagnostics block the launch, report them and exit before
+printing a summary or prompting.
+
+In an interactive session, ask on stderr whether to
+continue after the summary and read a single key from the
+terminal. Enter, y and Y continue. Any other key, including
+n, Escape, Ctrl-C and unknown key sequences, and end of
+input cancel, start nothing and exit 1. If the summary or
+question cannot be written, start nothing. Discard keys
+typed before the question appears: they do not answer it.
+Read nothing beyond the answer, so the child receives all
+later input.
+stdin and stderr must be terminals. Otherwise start
+nothing, exit 2 and explain that --batch launches without
+confirmation. A dumb terminal can answer the prompt even
+though it cannot draw the picker.
+
+In a batch session, never prompt and never open the picker.
+Print the summary and start immediately. `--quiet`
+suppresses the summary and other informational notices.
+Warnings about dropped settings and all errors still go to
+stderr. The summary is the question in an interactive
+session, so --quiet does not hide it there.
+
+Every command accepts --batch and --quiet. Outside run and
+debug, --batch only disables the picker and --quiet has no
+effect. Neither changes JSON output.
 
 ### Terminal interaction
 
-When stdin, stdout and stderr are terminals, `runs`, `runs show`
-`runs run` and `runs debug` without a selector offer a keyboard-driven picker.
-Bare `runs` offers Show, Plan, Run and Debug. Support name filtering,
-display number, kind, source and compatibility, and explain
-blocked choices. Allow cancellation without side effects.
-Use a full-screen, highlighted list on capable terminals. Up
-and Down move the selection. Home, End and page keys navigate
-long lists. Left, Right and Tab change action in the bare picker.
+In an interactive session where stdin, stdout and stderr are
+terminals, `runs`, `runs show`, `runs run` and `runs debug`
+without a selector offer a keyboard-driven picker. Bare `runs`
+offers Show, Run and Debug. Support name filtering, display
+number, kind, source and compatibility, and explain blocked
+choices. Allow cancellation without side effects. Use a
+full-screen, highlighted list on capable terminals. Up and
+Down move the selection. Home, End and page keys navigate long
+lists. Left, Right and Tab change action in the bare picker.
 Enter confirms, / edits a live name filter, Escape backs out
-and Ctrl-C cancels. Allow number jumps. A key toggles a view
-of runnable entries only, those not blocked by static
-diagnostics under the current flags. Display shortcuts,
-the selected source and blockers, and whether Run needs trust.
-Handle resizing. Dumb terminals and unavailable console
-modes cannot draw the picker. Treat them like redirected
-streams and require an explicit selector.
+and Ctrl-C cancels. Allow number jumps. A key toggles a view of
+runnable entries only, those not blocked by static diagnostics
+for the selected action under the current flags. Display shortcuts, the selected source
+and blockers. Handle resizing. Dumb terminals and unavailable
+console modes cannot draw the picker. Treat them like
+redirected streams and require an explicit selector. Leaving
+the picker without a choice exits 0.
 
 Keep prompts on stderr and preserve child stdin and stdout.
 Restore terminal modes, screen and cursor on exit, including
 cancellation and before invoking any build or child process.
-Selecting Run or Debug never grants trust. Accept `--trust` only from
-the original CLI arguments before `--`. Never prompt for trust.
+Choosing Run or Debug in the picker leads to the same launch
+summary and confirmation as an explicit selector.
 
-Explicit selectors, JSON, help, shell completion, other
-commands and redirected streams bypass the picker. Missing
-required arguments produce exit 2 with command-specific usage,
-examples and quoting guidance. `-h` and `--help` work without
-a project. No arguments after the program-argument delimiter
-are interpreted as CLI flags.
-
-Common options where applicable:
-
-    --root <directory>
-    --workspace
-    --json
-    --java-home <directory>
-    --module <gradle-project-path>
-    --trust
-    --ignore-unsupported
-
-An explicit --root overrides automatic root discovery.
-
---module is an invocation-level override for Application,
-Spring Boot and JUnit configurations. It is not persisted to
-the repository.
-
-Arguments after -- append to configured program arguments
-for Application and Spring Boot configurations. Reject
-trailing arguments for JUnit and build-tool configurations in
-Milestone 1.
+--batch, explicit selectors, JSON, help, shell completion,
+other commands and redirected streams bypass the picker.
+Missing required arguments produce exit 2 with
+command-specific usage, examples and quoting guidance. `-h`
+and `--help` work without a project. No arguments after the
+program-argument delimiter are interpreted as CLI flags.
 
 ## 5. Command semantics
 
@@ -170,32 +217,24 @@ scripts, tool managers or repository-defined programs.
 
 ### show
 
-Display the normalized configuration and its diagnostics.
-
-Do not execute repository code.
+Display the normalized configuration, its diagnostics and
+the launch summary that run would print without launch
+options. Do not execute repository code or resolve
+dependencies dynamically.
 
 Distinguish source values, defaults and unresolved values.
-
-### plan
-
-Produce a structured execution plan without executing
-repository code or resolving dependencies dynamically.
-
-A plan may contain deferred resolution steps.
-
-Do not pretend that a deferred classpath or JDK is
-already resolved.
-
-A plan must identify whether trust is required and
-whether static diagnostics block execution.
+Do not pretend that a deferred classpath or JDK is already
+resolved. State whether static diagnostics, including
+missing local prerequisites such as the working directory or
+build tool, block run.
 
 ### run
 
-Require explicit --trust before executing repository
-code, including build scripts and wrapper scripts.
-
-Resolve deferred plan steps, validate the resulting
-execution plan and execute it.
+Select a configuration and print the launch summary. Wait
+for confirmation in an interactive session or proceed in a
+batch session. Only then execute repository code, including
+build scripts and wrapper scripts. Resolve the deferred
+steps, validate the resulting execution and execute it.
 
 Inherit stdin, stdout and stderr.
 
@@ -207,18 +246,18 @@ must remain available without JSON framing.
 
 ### debug
 
-Follow run's selector, argv, streams, exit status, trust and retry
-rules. Add JDWP only to the final target JVM of Application, Spring
-Boot or JUnit. Reject build invocations and conflicting JDWP settings.
-Use a loopback listener at 127.0.0.1, port 5005 by default or an
-explicit decimal --port from 1 to 65535. Suspend until attachment
-unless --no-suspend was supplied. Report the intended endpoint on
-stderr. Expose the same settings in passive plan --debug and JSON.
+Follow run's selector, argv, streams, exit status, summary and
+confirmation rules. Add JDWP only to the final target JVM of
+Application, Spring Boot or JUnit. Reject build invocations and
+conflicting JDWP settings. Use a loopback listener at 127.0.0.1,
+port 5005 by default or an explicit decimal --port from 1 to
+65535. Suspend until attachment unless --no-suspend was supplied.
+Show the JDWP option and the endpoint in the launch summary.
 Never install or start an editor, adapter, or debugger client.
 
 ### Ignoring unsupported settings
 
-By default unsupported settings block plan, run and debug.
+By default unsupported settings block run and debug.
 `--ignore-unsupported` on these commands and the picker drops
 settings whose diagnostics are marked ignorable and launches the
 rest. A setting is ignorable only when the remaining
@@ -227,9 +266,11 @@ unknown option, element or attribute, an extra before-launch
 step, an inherited workspace template or IntelliJ's provided
 scope. Unknown types, invalid fields, unknown macros, JUnit
 selectors other than class and method, and JVM options that
-replace the launch remain blocking. Report each dropped setting
-on stderr before launching. Never apply the flag implicitly.
-Show ignorable entries as such in list and the picker.
+replace the launch remain blocking. List each dropped setting
+in the launch summary. Report a setting that is dropped only
+during resolution, such as compile-only dependencies, as a
+warning when it is found. Never apply the flag implicitly.
+Show ignorable entries as such in list, show and the picker.
 
 ### doctor
 
@@ -248,7 +289,8 @@ and full IDs using passive discovery with the specified root.
 Avoid ambiguous name suggestions. Preserve spaces and shell
 metacharacters as data. Never evaluate repository content as
 shell source. Stop completion after `--`. Completion and help
-must work without Gradle, Maven, Java or a trusted repository.
+must work without Gradle, Maven or Java and never run project
+code.
 
 ## 6. Repository discovery
 
@@ -302,7 +344,7 @@ Apply the XML size and symlink limits to private input. Only
 read direct configurations of the project's RunManager component.
 Ignore unrelated components and recent-history references.
 Skip templates. Distinguish saved and temporary entries via
-`workspace` in summaries and plans. Preserve the document
+`workspace` in list, show and launch summaries. Preserve the document
 ordinal among RunManager configuration elements in the ID,
 including slots occupied by templates. Name collisions follow
 the ordinary ambiguity rules. Block unresolved inheritance of
@@ -398,7 +440,8 @@ Overlay configured variables.
 
 Respect Windows case-insensitive environment names.
 
-Redact environment values in show, plan and diagnostics.
+Redact environment values in show, launch summaries and
+diagnostics.
 Do not persist secrets.
 
 ### Working directory
@@ -419,6 +462,13 @@ dependencies for the selected main source set.
 
 Reject enabled external tools, compound configurations,
 unknown tasks and unsupported before-launch operations.
+
+Report each rejected operation as its own diagnostic, with
+the field `method#N/Type`. N is the operation's position
+in the before-launch list, counted from 0, and Type is its
+IntelliJ task type, such as `RunConfigurationTask`. Omit
+Type when it is not a plain identifier. Never print the
+operation's other attributes, which can carry values.
 
 Disabled operations must not execute.
 
@@ -450,8 +500,8 @@ when translating Spring options into JVM arguments.
   `-Dkey=value` JVM arguments. Keep explicitly configured
   program arguments and environment variables in their
   original channels so Spring can apply its precedence rules.
-- Show the source of each generated JVM option in inspection
-  and planning. Redact sensitive values in all representations,
+- Show the source of each generated JVM option in show and
+  the launch summary. Redact sensitive values in all representations,
   including generated arguments and diagnostics.
 - Validate but do not translate `ENABLE_JMX_AGENT` and
   `ENABLE_LAUNCH_OPTIMIZATION`. They serve IntelliJ's own
@@ -470,7 +520,7 @@ that names the field and explains how to resolve it.
 Recognize IntelliJ `JUnit` as `junit`. Support explicit
 `TEST_OBJECT` class and method with a literal `MAIN_CLASS_NAME`
 and, for a method, one unambiguous zero-argument `METHOD_NAME`.
-Expose the selector and module in list, show and plan, including
+Expose the selector and module in list, show and launch summaries, including
 JSON. Reuse section 8 for JVM, JDK, directory, environment and
 Make. Reject program arguments, conflicting or missing selectors,
 patterns, packages, custom search scopes, repeats, forks, tags
@@ -478,7 +528,7 @@ and unknown runner settings. Never broaden test selection.
 Program arguments and runner settings are ignorable. Selectors
 are not, so ignoring never changes which tests run.
 
-After trust, use Gradle's conventional test runtime, test outputs
+At launch, use Gradle's conventional test runtime, test outputs
 and dependencies. Match the test module, including `.test`.
 Use an exact JUnit Platform discovery request in the selected JVM
 with the project's launcher and engine. Require a full JDK with
@@ -567,7 +617,7 @@ used to launch the application.
 Full mise, asdf and SDKMAN integrations are deferred.
 Already activated environments may be used.
 
-## 12. Security and trust
+## 12. Security and confirmation
 
 Repository wrappers and build scripts are executable code.
 
@@ -576,14 +626,17 @@ repository build logic.
 
 Therefore:
 
-- list, show, plan, default doctor, help and completion are passive.
-- run and debug require --trust.
-- Trust is invocation-scoped for the proof of concept.
-- Do not prompt in noninteractive execution.
-- Do not persist trust automatically.
+- list, show, default doctor, help and completion are passive
+  in every session.
+- Only run and debug start processes: after the user confirms
+  the launch summary, or immediately with --batch.
+- Without --batch and without a terminal to confirm on,
+  start nothing.
+- Each confirmation covers one invocation. Do not remember
+  confirmations or approved repositories.
 - Do not bypass sandbox or OS permissions.
 - Do not automatically execute .envrc or shell profiles.
-- Do not claim that trust provides sandbox isolation.
+- Do not claim that confirmation provides isolation.
 
 ## 13. Machine-readable interface
 
@@ -618,33 +671,47 @@ A configuration marked needs_resolution is not
 guaranteed to be executable.
 
 An unsupported configuration whose diagnostics all carry
-`"ignorable": true` can run with --ignore-unsupported. Its
-plan then reports `"ignoreUnsupported": true`, the status it
-would otherwise have and the dropped settings as diagnostics
-with severity `warning`.
+`"ignorable": true` can run with --ignore-unsupported.
 
-Example plan response:
+`show --json` returns the normalized configuration with a
+`launch` object. It states whether run is blocked and lists
+the steps run would perform without launch options. Its
+`diagnostics` hold missing local prerequisites such as the
+working directory or build tool. The top-level `diagnostics`
+are the configuration diagnostics also shown by list.
+show replaces the former plan command and its document.
+
+Example show response, abridged:
 
     {
       "schemaVersion": 1,
-      "configurationId": "intellij:.run/example.run.xml#0",
-      "configurationIndex": 0,
+      "id": "intellij:.run/example.run.xml#0",
+      "index": 0,
+      "name": "Example",
+      "kind": "application",
+      "source": ".run/example.run.xml",
       "status": "needs_resolution",
-      "requiresTrust": true,
-      "steps": [
-        {
-          "kind": "resolve_gradle_project"
-        },
-        {
-          "kind": "build_and_resolve_runtime"
-        },
-        {
-          "kind": "launch_jvm",
-          "mainClass": "example.Main",
-          "vmArgs": ["-Xmx512m", "-Dmode=dev"],
-          "programArgs": ["--message", "hello world"]
-        }
-      ],
+      "application": {
+        "mainClass": "example.Main"
+      },
+      "launch": {
+        "blocked": false,
+        "steps": [
+          {
+            "kind": "resolve_gradle_project"
+          },
+          {
+            "kind": "build_and_resolve_runtime"
+          },
+          {
+            "kind": "launch_jvm",
+            "mainClass": "example.Main",
+            "vmArgs": ["-Xmx512m", "-Dmode=dev"],
+            "programArgs": ["--message", "hello world"]
+          }
+        ],
+        "diagnostics": []
+      },
       "diagnostics": []
     }
 
@@ -657,9 +724,8 @@ Identifiers must be deterministic and unambiguous.
 Names may be used only when they identify exactly one
 configuration.
 
-The additive integer `index` in list, doctor and show and
-`configurationIndex` in plan are positions in the current
-inventory. Always emit zero. Preserve schemaVersion 1 and
+The additive integer `index` in list, doctor and show is a
+position in the current inventory. Always emit zero. Preserve schemaVersion 1 and
 the existing textual IDs. JSON never contains menu output.
 
 ## 14. Exit codes
@@ -667,12 +733,15 @@ the existing textual IDs. JSON never contains menu output.
 CLI-generated exit codes:
 
 - 0: success
-- 1: internal or general failure
-- 2: invalid CLI usage
+- 1: internal or general failure, or a launch cancelled
+  at the confirmation prompt
+- 2: invalid CLI usage, including run or debug without
+  --batch and without a terminal for confirmation
 - 3: configuration not found or ambiguous
 - 4: unsupported or invalid configuration
 - 5: required tool or resolution failure
-- 6: trust required
+
+Code 6, formerly trust required, is no longer used.
 
 For a successfully launched child process, propagate
 its exit status instead of remapping it.
@@ -687,15 +756,18 @@ Milestone 1 is complete when:
 - Duplicate names are handled without guessing.
 - Numbers, names and IDs resolve consistently across commands.
 - CLI help and diagnostics include usable examples.
-- Terminal selection, cancellation and redirected operation
-  preserve the trust gate and application streams.
+- Interactive launches print the summary and start nothing
+  until confirmed. Cancellation and redirected streams
+  without --batch start nothing. Batch launches start
+  without a prompt and print the summary unless --quiet.
+  Application streams are preserved in every case.
 - Arrow navigation, highlighting, filtering, resizing and terminal
   restoration work with real keystrokes.
 - Private saved and temporary entries require explicit opt-in.
 - JUnit class and method launches run only the selected tests,
   with verified success, failure and no-match behavior.
 - Bash and Zsh completion work without executing project code.
-- list/show/plan produce valid deterministic JSON.
+- list, show and doctor produce valid deterministic JSON.
 - Passive commands never execute repository code.
 - A Java Gradle Application launches successfully.
 - A Kotlin Gradle Application launches successfully.
@@ -710,7 +782,6 @@ Milestone 1 is complete when:
 - Gradle and Maven goal configurations use wrappers.
 - Unsupported settings block execution unless they are ignorable
   and --ignore-unsupported was supplied.
-- Missing trust blocks execution.
 - Child exit codes propagate.
 - Paths containing spaces work.
 - Tests cover malformed and ambiguous configurations.
@@ -730,5 +801,5 @@ Milestone 1 is complete when:
 - Remote execution and containers.
 - Compound configurations.
 - Arbitrary shell tasks.
-- Persistent trust management.
+- Remembered confirmations or approved repositories.
 - A new configuration language.

@@ -29,9 +29,26 @@ def resize(fd, rows, columns):
     fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, columns, 0, 0))
 
 
-def session(directory, command, steps, expected_status=0, term="dumb"):
+def raw(data):
+    """Send bytes once the prompt reads single keys. It discards anything
+    typed before, so an earlier answer would be lost."""
+    def send(fd):
+        deadline = time.monotonic() + 5
+        while termios.tcgetattr(fd)[3] & termios.ICANON:
+            if time.monotonic() > deadline:
+                raise AssertionError("the prompt never read single keys")
+            time.sleep(0.001)
+        os.write(fd, data)
+    return send
+
+
+def session(directory, command, steps, expected_status=0, term="dumb", iflag=0):
     pid, fd = pty.fork()
     if pid == 0:
+        if iflag:
+            mode = termios.tcgetattr(0)
+            mode[0] |= iflag
+            termios.tcsetattr(0, termios.TCSANOW, mode)
         os.chdir(directory)
         os.environ.update(HOME=str(directory), HISTFILE="/dev/null", TERM=term)
         os.execvp(command[0], command)
@@ -97,8 +114,35 @@ def test(root):
     wrapper.write_text("#!/bin/sh\ntouch invoked\nexit 42\n")
     wrapper.chmod(0o755)
     # A dumb terminal cannot draw the picker. Ask for a selector instead.
-    for command in [["runs"], ["runs", "run", "--trust"]]:
+    for command in [["runs"], ["runs", "run"]]:
         session(root, command, [("", "E_USAGE")], expected_status=2)
+    # It can still answer the launch prompt. Only Enter or y continue.
+    # Queued keys after another key, even a quick Escape, never confirm.
+    for cancel in ["n", "\x03", "\x1b", "\x04", "x\r", "\x1bn\r"]:
+        session(root, ["runs", "run", "2"], [
+            ("", "Run [2] Bingo"),
+            ("", "Run? [Y/n] "),
+            (raw(cancel.encode()), "Cancelled"),
+        ], expected_status=1)
+    # A terminal that strips the 8th bit must not turn 0xf9 into y or
+    # 0x8d into Enter.
+    for byte in [b"\xf9", b"\x8d"]:
+        session(root, ["runs", "run", "2"], [
+            ("", "Run? [Y/n] "),
+            (raw(byte), "Cancelled"),
+        ], expected_status=1, iflag=termios.ISTRIP)
+    # Keys typed before the question appears are not an answer, even when
+    # the terminal already turned them into y or Enter.
+    for iflag, early in [(0, b"y"), (0, b"\r"), (termios.ISTRIP, b"\xf9"), (termios.ISTRIP, b"\x8d")]:
+        session(root, ["runs", "run", "2"], [
+            (lambda fd, early=early: os.write(fd, early), "Run? [Y/n] "),
+            (raw(b"n"), "Cancelled"),
+        ], expected_status=1, iflag=iflag)
+    session(root, ["runs", "debug", "Bingo"], [
+        ("", "suspend=y,address=127.0.0.1:5005"),
+        ("", "Debug? [Y/n] "),
+        (raw(b"q"), "Cancelled"),
+    ], expected_status=1)
     assert not (root / "invoked").exists()
 
     session(root, ["runs"], [
@@ -109,12 +153,15 @@ def test(root):
         ("\r", "\x1b[?25h\x1b[?1049l"),
         ("", "[2] Bingo"),
     ], term="xterm-256color")
+    # Choosing Run leads to the same summary and prompt as a selector.
     session(root, ["runs"], [
         ("", "[ Show ]"),
-        ("\x1b[C", "[ Plan ]"),
-        ("\t", "[ Run ]"),
-        ("\r", "runs run 0 --trust"),
-    ], expected_status=6, term="xterm")
+        ("\x1b[C", "[ Run ]"),
+        ("\t", "[ Debug ]"),
+        ("\x1b[D\r", "Run [0] My App"),
+        ("", "Run? [Y/n] "),
+        (raw(b"n"), "Cancelled"),
+    ], expected_status=1, term="xterm")
     session(root, ["runs", "show"], [
         ("", "Enter show"),
         ("b", "runnable only"),
@@ -124,7 +171,7 @@ def test(root):
         ("\x1b[F\r", "[2] Bingo"),
     ], term="xterm")
     for cancel in ["\x03", "\x1b", "q"]:
-        session(root, ["runs", "run", "--trust"], [
+        session(root, ["runs", "run"], [
             ("", "Enter run"),
             (cancel, "\x1b[?25h\x1b[?1049l"),
         ], term="xterm")
@@ -159,18 +206,35 @@ def test(root):
         assert not (root / "invoked").exists()
         print(f"{shell} completion passed")
 
-    # This fixture is a build invocation. Its wrapper gets the next line
-    # after selection, even if it is already waiting in the input queue.
+    # A confirmed launch runs the wrapper.
+    session(root, ["runs", "run", "2"], [
+        ("", "Run? [Y/n] "),
+        (raw(b"y"), "yes"),
+        ("", "E_GRADLE_PROBE_FAILED"),
+    ], expected_status=5)
+    assert (root / "invoked").exists()
+
+    # This fixture is a build invocation. Its wrapper gets the line typed
+    # after the confirmation, even if it is already waiting in the input
+    # queue and ends with the carriage return a terminal sends for Enter.
+    # The terminal is back in line mode when it starts.
     (configs / "0.run.xml").write_text(
         '<configuration name="Input" type="GradleRunConfiguration">'
         '<ExternalSystemSettings><option name="externalProjectPath" value="$PROJECT_DIR$"/>'
         '<option name="taskNames"><list><option value="record"/></list></option>'
         '</ExternalSystemSettings></configuration>'
     )
-    wrapper.write_text('#!/bin/sh\nread -r line\nprintf "child=%s\\n" "$line"\n')
-    session(root, ["runs", "run", "--trust"], [
+    wrapper.write_text(
+        "#!/bin/sh\n"
+        "stty -a | grep -q ' icanon' && echo canonical\n"
+        'read -r line\nprintf "child=%s\\n" "$line"\n'
+    )
+    session(root, ["runs", "run"], [
         ("", "Enter run"),
-        ("\rsentinel\n", "\x1b[?1049l"),
+        ("\r", "Run [0] Input"),
+        ("", "Run? [Y/n] "),
+        (raw(b"\rsentinel\r"), "yes"),
+        ("", "canonical"),
         ("", "child=sentinel"),
     ], term="xterm")
     print("Terminal selection and stdin handoff passed")

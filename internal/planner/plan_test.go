@@ -65,7 +65,7 @@ func TestPlanOverrides(t *testing.T) {
 	for _, build := range []bool{false, true} {
 		app.Build = build
 		p = New(spec, tools, Overrides{JavaHome: root, Module: ":server", Extra: []string{"--json"}})
-		if p.Blocked || !p.RequiresTrust || p.ProjectPath != ":server" || p.Java != javaBin(root) || p.App.JDK.Source != "override" || len(p.App.ProgramArgs) != 1 ||
+		if p.Blocked || p.ProjectPath != ":server" || p.Java != javaBin(root) || p.App.JDK.Source != "override" || len(p.App.ProgramArgs) != 1 ||
 			(p.Steps[1].Kind == "build_and_resolve_runtime") != build || p.Steps[2].Classpath != "deferred" {
 			t.Fatal(p)
 		}

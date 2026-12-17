@@ -14,9 +14,12 @@ With `runs` on PATH, start in the directory containing your shared configuration
 ```sh
 runs list
 runs show 0
-runs plan 0
-runs run 0 --trust
+runs run 0
 ```
+
+`runs run 0` lists the commands it will start and asks `Run? [Y/n]` before
+starting them. Scripts and coding agents use `runs run 0 --batch`. See
+[Run and debug](#run-and-debug).
 
 The first entry is **0**. Numbers follow the file and XML order of the
 complete list, including blocked configurations. They can change when files
@@ -26,15 +29,15 @@ An all-digit selector always means a list number, so use the full ID for
 numeric names. Quote names containing spaces, as in `runs show "My App"`.
 
 At a terminal, type `runs` to browse. ↑ and ↓ move, Home, End and the page
-keys jump, ← → and Tab switch between Show, Plan, Run and Debug, and Enter
-confirms. Type `/` to filter by name, `b` to show only runnable entries,
-digits to jump to a number, and Esc, `q` or Ctrl-C to back out. Filtering
-keeps the original numbers. `runs show`,
-`runs run --trust` and `runs debug --trust` open the same picker for one
-action. The picker never grants trust. Without the command-line flag,
-choosing Run prints the selected entry and a retry command. There are no
-prompts for explicit selectors, JSON, redirected streams, `TERM=dumb` or
-completion. See `runs show --help` or `runs help run` for more examples.
+keys jump, ← → and Tab switch between Show, Run and Debug, and Enter
+confirms. Type `/` to filter by name, `b` to show only entries the
+selected action can start, digits to jump to a number, and Esc, `q` or
+Ctrl-C to back out. Filtering keeps the original numbers. `runs show`,
+`runs run` and `runs debug` open the same picker for one action. Choosing
+Run or Debug leads to the same summary and question as a selector on the
+command line. There is no picker for explicit selectors, JSON, `--batch`,
+redirected streams, `TERM=dumb` or completion. See `runs show --help` or
+`runs help run` for more examples.
 
 ### Tab completion
 
@@ -65,10 +68,10 @@ go build -o runs ./cmd/runs
   cd testdata/gradle-java
   ../../runs list
   ../../runs show Example
-  ../../runs plan Example --json
+  ../../runs show Example --json
   ../../runs doctor
-  ../../runs run Example --trust -- "extra arg"
-  ../../runs run Exit42 --trust || echo "exit code $?"
+  ../../runs run Example --batch -- "extra arg"
+  ../../runs run Exit42 --batch || echo "exit code $?"
 )
 ```
 
@@ -95,12 +98,12 @@ The other examples use real build tools and may download dependencies. Run
 from the repository root with JDK 21, Gradle and Maven on PATH.
 
 ```sh
-./runs --root testdata/gradle-kotlin run Greeting --trust
-./runs --root testdata/gradle-multi run Ambiguous --module :app --trust
+./runs --root testdata/gradle-kotlin run Greeting
+./runs --root testdata/gradle-multi run Ambiguous --module :app
 ./runs --root testdata/gradle-spring show Profiles --json
-./runs --root testdata/gradle-spring run Profiles --trust
-./runs --root testdata/gradle-tasks run Record --trust
-./runs --root testdata/maven run Resources --trust
+./runs --root testdata/gradle-spring run Profiles
+./runs --root testdata/gradle-tasks run Record
+./runs --root testdata/maven run Resources
 ```
 
 `Profiles` reports `profiles=dev,local`, `resource=local`, `value=from XML`
@@ -113,7 +116,7 @@ and `cli=argument` using Spring's Environment. `Record` writes
 ```sh
 ./runs --root testdata/gradle-java list --json
 ./runs show 'intellij:.run/Example.run.xml#0' --root testdata/gradle-java --json
-./runs plan Example --root testdata/gradle-java --module : --json
+./runs show Example --root testdata/gradle-java --json
 ./runs doctor --root testdata/gradle-java --json
 ./runs list --root testdata/intellij --json
 ./runs --help
@@ -136,31 +139,73 @@ and `cli=argument` using Spring's Environment. `Record` writes
   top-level diagnostics without hiding other files. `show` reports normalized
   fields and defaults. `doctor` adds the platform, Java candidates, wrappers
   and installed Gradle and Maven candidates. It does no version probes.
-- `plan` checks local prerequisites and reports blockers, trust requirements
-  and deferred steps. `supported` means the build invocation can be translated
-  statically. The tool, dependencies and build can still fail.
+- `show` also checks local prerequisites and prints the steps `run` would
+  take, or why it is blocked. `supported` means the build invocation can be
+  translated statically. The tool, dependencies and build can still fail.
   `needs_resolution` means Gradle must still establish
   project identity, classpath and any deferred Java selection. Unsupported
   and invalid configurations remain inspectable.
 - `--json` emits a single schema version 1 document on stdout, including for
-  errors. A blocked plan still returns the plan, with a nonzero exit code.
-  `list`, `doctor` and `show` include `index` alongside `id`. Plans include
-  `configurationIndex` and `configurationId`. `run` rejects `--json` so
-  the application owns stdout.
+  errors. `show --json` adds a `launch` object with `blocked`, the `steps` and
+  launch `diagnostics` such as a missing build tool. It exits 0 even when the
+  launch is blocked. `list`, `doctor` and `show` include `index` alongside
+  `id`. `run` rejects `--json` so the application owns stdout. The former
+  `plan` command and its document were folded into `show`.
 
-## Trust and execution
+## Run and debug
 
-Only a Run action with explicit `--trust` may invoke repository code. Trust lasts for
-one invocation. Review the build and wrapper first. Even querying a Gradle
-project can run arbitrary code with your permissions. There is no isolation.
-Passive commands stay passive even with `--trust`. No IDE, shell profile,
-tool manager or `.envrc` is started by runs.
+`runs run` and `runs debug` work like the Run and Debug buttons of an IDE.
+Before starting anything, they print on stderr each process they will start,
+in order. This is the Gradle query or configured build command, then the
+final `java` command with its arguments, working directory and the names of
+changed environment variables. Values that Gradle determines during the
+launch, the runtime classpath and usually the Java executable, appear as
+placeholders. Then runs asks:
+
+```text
+Run [0] Example  ·  Application  ·  intellij:.run/Example.run.xml#0
+  1. Gradle finds the project of module example.main, builds its main classes, resolves the main runtime classpath and selects Java
+     /usr/bin/gradle  (with a temporary init script, run twice)
+     in /path/to/fixture
+     environment inherited
+  2. Java starts example.Main
+     <java selected by Gradle> '-Dmode=local demo' -cp <main runtime classpath> example.Main --message 'hello world' '' /path/to/fixture/data
+     in /path/to/fixture/work dir
+     environment inherited, sets APP_ENV
+Run? [Y/n]
+```
+
+Enter or `y` starts the launch. Any other key, such as `n`, Esc or Ctrl-C,
+or end of input cancels, starts nothing and exits 1. Keys typed before the
+question appears are discarded, so they cannot answer it. The answer is a
+single key, so everything typed afterwards reaches the application. Only
+stdin and stderr must be terminals, so `runs run 0 | tee log` still asks.
+`TERM=dumb` works. Quotes in the summary are for reading. Arguments are
+always passed as an array, never through a shell, except that Windows runs
+`.bat` and `.cmd` wrappers through `cmd.exe` as described under
+[Windows and command length](#windows-and-command-length). Environment
+values are never printed, and common secret-bearing options are masked as
+described below.
+
+Scripts and coding agents add `--batch`. runs then prints the same summary
+and starts without asking. `--quiet` hides the summary and other notices but
+not dropped settings, warnings or errors. Without `--batch` and without a
+terminal to answer on, `run` and `debug` start nothing and exit 2. runs never
+guesses batch mode from redirected streams. `runs show` prints the same steps
+without running anything.
+
+Confirming runs repository code with your permissions: build scripts,
+wrappers and the application. Even querying a Gradle project runs arbitrary
+build logic. There is no isolation, and confirmations are not remembered.
+`list`, `show`, `doctor`, help and completion never run project code. No IDE,
+shell profile, tool manager or `.envrc` is started by runs.
+
+### Build tools
 
 The repository's `gradlew` or `mvnw` takes precedence over `gradle` or `mvn`
 on PATH. On Windows the wrapper names are `gradlew.bat` and `mvnw.cmd`.
 An unusable wrapper blocks execution. Wrappers can download their declared
-distributions. The CLI prints a notice before invoking a wrapper. Trusted
-builds can access the network, resolve dependencies, write outputs and
+distributions, which the summary notes. Builds can access the network, resolve dependencies, write outputs and
 start daemons. Gradle runtime probes request that automatic JDK provisioning
 be disabled and send build output to stderr. Configured build commands and
 applications inherit all three standard streams.
@@ -177,7 +222,7 @@ turns off configuration caching and configuration on demand.
 - Module matching compares the IntelliJ name to actual Gradle project names
   and dotted root-qualified project paths, with or without `.main`. An absent
   module requires exactly one eligible project. Ambiguous or unknown names
-  fail. `--module :` or `--module :app` on `plan` or `run` selects that project's
+  fail. `--module :` or `--module :app` on `run` or `debug` selects that project's
   main source set for this invocation.
 - JVM selection uses `--java-home`, then an explicitly enabled
   absolute `ALTERNATIVE_JRE_PATH`, then the project's
@@ -188,7 +233,8 @@ turns off configuration caching and configuration on demand.
 - The CLI launches Java directly with argument arrays and inherited standard
   streams. Arguments after `--` append literally. Environment values are
   redacted during inspection. Common secret-bearing options such as
-  `--token`, `-Ddb.password=…` and URLs containing credentials are masked
+  `--token`, `-Ddb.password=…`, `Authorization:` headers and URLs
+  containing credentials or parameters such as `client_secret` are masked
   on a best-effort basis. Positional secrets, custom option names, paths,
   process listings and build or application output can still expose values.
 
@@ -209,17 +255,19 @@ settings that can be dropped while the rest still describes a complete
 launch. Examples are an unknown option, element or attribute, an extra
 before-launch step, a JUnit fork or repeat setting, a build tool's VM
 options or an inherited workspace template. Add `--ignore-unsupported` to
-`plan`, `run` or `debug`, or start the picker with it, to launch such an
-entry without those settings. Every dropped setting is printed on stderr
-before anything runs. `plan --json` reports `"ignoreUnsupported": true` and
-lists the dropped settings as diagnostics with severity `warning`. The flag
-is never implied. Unknown types, invalid fields, unknown macros, JUnit
+`run` or `debug`, or start the picker with it, to launch such an entry
+without those settings. The launch summary lists every dropped setting
+before anything runs, and `--quiet` does not hide them. Each dropped
+before-launch task is listed on its own line, such as
+`[method#1/RunConfigurationTask]`, where the number is the task's
+position in the list, counted from 0. The flag is never
+implied. Unknown types, invalid fields, unknown macros, JUnit
 selectors other than class and method, and JVM options that replace the
 launch always block.
 
 ```sh
 runs list
-runs run 0 --trust --ignore-unsupported
+runs run 0 --ignore-unsupported
 ```
 
 ### Shared JVM settings
@@ -229,7 +277,7 @@ runs run 0 --trust --ignore-unsupported
 | `VM_PARAMETERS` and `PROGRAM_PARAMETERS` | Whitespace splits outside double quotes. Quoted segments can join a token and `""` preserves an empty argument. Backslash escapes a double quote and is otherwise literal, including in Windows paths. Single quotes are literal. Unclosed quotes fail. |
 | JVM flags | Passed to java unchanged, including `--add-opens`, `--add-exports`, `--add-reads`, `--add-modules`, `--enable-native-access` and `--limit-modules` with a separate value. Options that replace the planned launch block it: `-cp`, `-jar`, `-m`, module paths, `--source`, version and help modes, `-Xbootclasspath`, `@argfiles` and bare words, which java would take as the main class. |
 | Macros | `$PROJECT_DIR$` and `$USER_HOME$` expand inside individual tokens after splitting. Unknown macros and `${…}` interpolation block execution. No shell substitution, globbing or environment expansion. |
-| `WORKING_DIRECTORY` | Defaults to the project root. Relative paths resolve there. The directory must exist at planning time. |
+| `WORKING_DIRECTORY` | Defaults to the project root. Relative paths resolve there. The directory must exist before launch. |
 | `envs` and `PASS_PARENT_ENVS` | Inherit by default, then overlay the configured names and values. Explicit `false` starts with an empty environment. Windows keys compare case-insensitively. |
 | `method v="2"` | Enabled `Make` requests the Gradle build. Disabled steps are skipped. An empty list or disabled Make uses existing outputs, which can be stale or missing. Other enabled steps and unversioned lists block launch unless ignored, which skips them. |
 | Missing `method` | Assumes the standard Application Make default and reports that assumption on run. Private IDE template customizations are unavailable. |
@@ -253,8 +301,8 @@ and [IntelliJ's Spring Boot options](https://www.jetbrains.com/help/idea/run-deb
 | `ENABLE_LAUNCH_OPTIMIZATION`, `ENABLE_JMX_AGENT` | Validated but not translated. IntelliJ uses them for faster restarts from the IDE and for its Actuator tab. Their flags would disable bytecode verification with a warning on current JDKs and expose all management endpoints over JMX. |
 | `INCLUDE_PROVIDED_SCOPE` | Defaults on. If enabled, nonempty Gradle compile-only dependencies such as Lombok block launch because their IDE classpath order is unknown. `--ignore-unsupported` launches on the runtime classpath alone and says so. |
 
-`show` and `plan` identify generated options by index in `application.springBoot.generatedVmOptions` or the JVM
-plan step's `springBoot.generatedVmOptions`. Competing generated JVM settings
+`show` identifies generated options by index in `application.springBoot.generatedVmOptions` and in the
+`launch_jvm` step's `springBoot.generatedVmOptions`. Competing generated JVM settings
 block execution. Program arguments and environment variables remain separate
 so Spring can apply its own precedence rules.
 
@@ -267,7 +315,7 @@ pattern, directory and tag selections always block launch, so a selection is
 never broadened. Custom search scopes, forks, repeats and program arguments
 block too, but `--ignore-unsupported` can drop them.
 
-After `--trust`, Gradle builds and resolves the `test` runtime classpath of
+When launched, Gradle builds and resolves the `test` runtime classpath of
 the matching project. Module names may end in `.test`. The CLI then starts a
 small embedded launcher in Java's source-file mode on that classpath. It uses
 the project's own JUnit Platform launcher and engines, so the test runtime
@@ -291,8 +339,9 @@ A failed or empty selection is never retried more broadly.
 - The nearest wrapper between the configured directory and selected root
   wins for nested builds. A build command must specify its own targets.
   Enabled before-launch tasks, `--java-home`, `--module` and trailing CLI
-  arguments are rejected. The plan includes the executable, argument array,
-  directory and environment policy in an `invoke_gradle` or `invoke_maven` step.
+  arguments are rejected. The launch summary and `show` include the executable,
+  argument array, directory and environment policy. `show --json` has them in
+  an `invoke_gradle` or `invoke_maven` step.
 
 ## Private configurations
 
@@ -303,22 +352,22 @@ never read, and it is never written. Only configurations of the
 templates are skipped. Entries are labelled private (saved or temporary) and
 get IDs such as `intellij:.idea/workspace.xml#3`, where the suffix also counts
 template slots. They sort between `.idea/runConfigurations` and `.run`, so
-`--workspace` can shift list numbers. Repeat it on every command, including
-the retry with `--trust`. A private entry without its own before-launch list
+`--workspace` can shift list numbers. Repeat it on every command that uses
+a list number. A private entry without its own before-launch list
 is blocked when the workspace holds a template of the same type, because it
 could inherit the template's tasks.
 
 ## Debugging
 
-`runs debug <selector> --trust` starts an Application, Spring Boot or JUnit
+`runs debug <selector>` starts an Application, Spring Boot or JUnit
 JVM with a JDWP listener on `127.0.0.1:5005` and waits for a debugger before
 running any code. Use `--port N` for another port and `--no-suspend` to start
 right away. Attach from your editor or with
 `jdb -connect com.sun.jdi.SocketAttach:hostname=127.0.0.1,port=5005`. The
 shorter `jdb -attach 127.0.0.1:5005` uses shared memory on Windows and
 fails there.
-The CLI never starts a debugger itself. `runs plan <selector> --debug` shows
-the added `-agentlib:jdwp=…` option without running anything. Build-tool
+The CLI never starts a debugger itself. The launch summary shows the added
+`-agentlib:jdwp=…` option and an attach command before anything starts. Build-tool
 configurations and configurations that already load a JDWP agent are
 rejected. Any local process can connect to the listener, so debug only on
 a trusted host.
@@ -328,12 +377,13 @@ a trusted host.
 | CLI code | Meaning |
 | --- | --- |
 | 0 | Success |
-| 1 | General failure, including process startup |
-| 2 | Invalid usage |
+| 1 | General failure, including process startup, or a launch cancelled at the prompt |
+| 2 | Invalid usage, including run or debug without `--batch` and without a terminal |
 | 3 | Missing or ambiguous configuration |
 | 4 | Unsupported or invalid configuration |
 | 5 | Tool or resolution failure |
-| 6 | Trust required |
+
+Code 6, which earlier builds returned without `--trust`, is no longer used.
 
 Once Java or a configured build tool starts, its normal exit status passes
 through, including values that overlap CLI codes. On Unix an interrupt
@@ -345,7 +395,8 @@ and build daemons may survive.
 
 Native Windows commands quote wildcard arguments to preserve literal
 `*` and `?` for Java. Batch wrappers run via the system `cmd.exe` with
-AutoRun and delayed expansion disabled. The adapter rejects UNC working
+AutoRun and delayed expansion disabled, and the launch summary shows
+`cmd.exe /d /v:off /s /c` ahead of the wrapper. The adapter rejects UNC working
 directories, empty arguments, quotes, control characters, trailing
 backslashes and batch metacharacters such as `%`, `!`, `^`, `&`, `|`, `<`,
 `>` and parentheses. This also excludes Maven's `!profile` syntax via batch.
@@ -368,15 +419,15 @@ scripts/build-release
 
 The terminal test uses Python 3 and a Unix pseudo-terminal. It sends real
 keystrokes to the picker, resizes the terminal and checks filtering,
-cancellation, screen restoration, `TERM=dumb`, the trust gate and child
-stdin. It also drives Tab completion in Bash and Zsh and skips a shell that
+cancellation, screen restoration, `TERM=dumb`, the launch prompt and child
+stdin, including line mode for the child. It also drives Tab completion in Bash and Zsh and skips a shell that
 is not installed.
 
 The offline opt-in test builds the CLI, copies fresh sources into a directory with
 spaces, and uses a recording `gradlew` script that delegates to real
 `gradle --offline`. It checks output, wrapper use, the launcher override,
 disabled Make, JPMS rejection and exit 42. The ordinary suite includes
-recording scripts for passive commands and the trust gate.
+recording scripts for passive commands, declined prompts and batch launches.
 
 The network suite requires JDK 21 and Gradle and Maven on PATH. It downloads
 plugins, dependencies and wrapper distributions in the course of testing.

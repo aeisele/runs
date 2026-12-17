@@ -1,7 +1,9 @@
 package intellij
 
 import (
+	"encoding/json"
 	"slices"
+	"strings"
 	"testing"
 
 	"runs/internal/model"
@@ -65,5 +67,57 @@ func TestIgnorableSettings(t *testing.T) {
 		if d != nil || len(specs) != 1 || specs[0].Status != model.Unsupported || model.Ignorable(specs[0].Diagnostics) != tc.ignorable {
 			t.Errorf("%s: %+v %+v", tc.xml, specs, d)
 		}
+	}
+}
+
+func TestDroppedBeforeSteps(t *testing.T) {
+	s := decodeApp(t, `<method v="2">
+		<option name="Make" enabled="true"/>
+		<option name="RunConfigurationTask" enabled="true" run_configuration_name="Database"/>
+		<option name="RunConfigurationTask" enabled="true" run_configuration_name="Cache"/>
+		<option name="Gradle.BeforeRunTask" enabled="true" tasks="seed -Ptoken=hidden"/>
+		<option name="AntTarget" enabled="false"/>
+		<option name="token=hidden" enabled="true"/>
+		<option enabled="true"/>
+		<step/>
+		<step/>
+	</method>`)
+	var fields []string
+	for _, d := range s.Diagnostics {
+		if d.Code == "E_UNSUPPORTED_BEFORE_STEP" && d.Ignorable {
+			fields = append(fields, d.Field)
+		}
+	}
+	want := []string{"method#1/RunConfigurationTask", "method#2/RunConfigurationTask", "method#3/Gradle.BeforeRunTask", "method#5", "method#6", "method#7/step", "method#8/step"}
+	if !slices.Equal(fields, want) || len(s.Diagnostics) != len(want) || !s.Application.Build {
+		t.Fatalf("%q %+v", fields, s.Diagnostics)
+	}
+	if data, _ := json.Marshal(s); strings.Contains(string(data), "hidden") {
+		t.Fatal("exposed a before-launch attribute:", string(data))
+	}
+
+	// Two different dropped extensions are reported apart.
+	fields = nil
+	for _, d := range decodeApp(t, `<extension name="one.Plugin"/><extension name="two.Plugin"/><extension name="x=hidden"/>`).Diagnostics {
+		fields = append(fields, d.Field)
+	}
+	if want := []string{"extension/one.Plugin", "extension/two.Plugin", "extension"}; !slices.Equal(fields, want) {
+		t.Fatalf("%q", fields)
+	}
+
+	xml := strings.Replace(sharedFile(t, gradleFile), `<method v="2"/>`, `<method v="2">
+		<option name="Make" enabled="true"/>
+		<option name="RunConfigurationTask" enabled="true"/>
+		<option name="Make" enabled="false"/>
+		<step/>
+	</method>`, 1)
+	fields = nil
+	for _, d := range buildSpec(t, xml).Diagnostics {
+		if d.Code == "E_UNSUPPORTED_BEFORE_STEP" {
+			fields = append(fields, d.Field)
+		}
+	}
+	if want := []string{"method#0/Make", "method#1/RunConfigurationTask", "method#3/step"}; !slices.Equal(fields, want) {
+		t.Fatalf("%q", fields)
 	}
 }

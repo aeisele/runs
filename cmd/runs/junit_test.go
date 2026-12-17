@@ -14,7 +14,7 @@ func TestJUnit(t *testing.T) {
 		name             string
 		selected, second int
 	}{{"Selected", 1, 0}, {"Checks", 1, 1}, {"Inherited", 0, 1}} {
-		out, stderr := f.cli(t, 0, "run", tc.name, "--trust")
+		out, stderr := f.cli(t, 0, "run", tc.name, "--batch")
 		if strings.Count(out, "selected ran") != tc.selected || strings.Count(out, "second ran") != tc.second || strings.Contains(out, "failure ran") {
 			t.Fatalf("%s: %s %s", tc.name, out, stderr)
 		}
@@ -44,7 +44,7 @@ dependencies {
 tasks.named("testClasses") { doLast { throw new GradleException("Make was disabled") } }
 `)
 	f.cli(t, 3, "show", "Failure")
-	out, stderr := f.cli(t, 1, "run", "Failure", "--workspace", "--trust")
+	out, stderr := f.cli(t, 1, "run", "Failure", "--workspace", "--batch")
 	if !strings.Contains(out, "failure ran") || strings.Contains(out, "selected ran") || !strings.Contains(stderr, "intentional failure") {
 		t.Fatal(out, stderr)
 	}
@@ -52,12 +52,12 @@ tasks.named("testClasses") { doLast { throw new GradleException("Make was disabl
 		t.Fatal("modified workspace", err)
 	}
 	f.write(t, ".idea/workspace.xml", strings.Replace(workspace, `value="failure"`, `value="missing"`, 1))
-	out, stderr = f.cli(t, 2, "run", "Failure", "--workspace", "--trust")
+	out, stderr = f.cli(t, 2, "run", "Failure", "--workspace", "--batch")
 	if !strings.Contains(stderr, "E_JUNIT_NO_MATCH") || strings.Contains(out, " ran") {
 		t.Fatal(out, stderr)
 	}
 	f.write(t, "build.gradle", "plugins { id 'java' }\n")
-	_, stderr = f.cli(t, 5, "run", "Failure", "--workspace", "--trust")
+	_, stderr = f.cli(t, 5, "run", "Failure", "--workspace", "--batch")
 	if !strings.Contains(stderr, "E_JUNIT_RUNTIME") {
 		t.Fatal(stderr)
 	}

@@ -1,14 +1,14 @@
-// Package cli owns the invocation-scoped trust boundary and public output.
+// Package cli owns the confirmation boundary and public output.
 package cli
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 	"io"
 	"os"
 	"runtime"
-	"slices"
 	"strings"
 
 	"runs/internal/discovery"
@@ -99,8 +99,8 @@ func Main(ctx context.Context, args []string, stdin io.Reader, out, stderr io.Wr
 		return fail(2, model.Error("E_USAGE", message, usageHint(o.command)))
 	}
 	// The picker needs all three streams on a terminal that can draw a screen.
-	interactive := !o.json && terminal(stdin) && terminal(out) && terminal(stderr) && os.Getenv("TERM") != "dumb"
-	if (o.command == "plan" && o.target == "") || (pick && !interactive) {
+	interactive := !o.batch && !o.json && terminal(stdin) && terminal(out) && terminal(stderr) && os.Getenv("TERM") != "dumb"
+	if pick && !interactive {
 		return needSelector()
 	}
 
@@ -131,7 +131,26 @@ func Main(ctx context.Context, args []string, stdin io.Reader, out, stderr io.Wr
 		if term == nil {
 			return needSelector()
 		}
-		command, selector, ok := pickConfiguration(ctx, term, stderr, report, specs, o)
+		// Show runnable entries and blockers as run and debug would see them.
+		tools := planner.Inspect(root)
+		plans := map[string]planner.Plan{}
+		plan := func(i int, action string) planner.Plan {
+			key := fmt.Sprint(i, action)
+			if p, ok := plans[key]; ok {
+				return p
+			}
+			overrides := o.overrides
+			overrides.Debug = nil
+			if action == "debug" {
+				overrides.Debug = o.overrides.Debug
+				if overrides.Debug == nil {
+					overrides.Debug = planner.NewDebug(0, false)
+				}
+			}
+			plans[key] = planner.New(specs[i], tools, overrides)
+			return plans[key]
+		}
+		command, selector, ok := pickConfiguration(ctx, term, stderr, report, specs, o, plan)
 		if !ok {
 			return 0
 		}
@@ -144,12 +163,21 @@ func Main(ctx context.Context, args []string, stdin io.Reader, out, stderr io.Wr
 	if d != nil {
 		return fail(3, append([]model.Diagnostic{*d}, report.Diagnostics...)...)
 	}
+	tools := planner.Inspect(root)
 	if o.command == "show" {
+		// show describes the launch without launch options.
+		plan := planner.New(spec, tools, planner.Overrides{})
+		launch := struct {
+			Blocked     bool               `json:"blocked"`
+			Steps       []planner.Step     `json:"steps"`
+			Diagnostics []model.Diagnostic `json:"diagnostics"`
+		}{plan.Blocked, plan.Steps, append([]model.Diagnostic{}, plan.Diagnostics[len(spec.Diagnostics):]...)}
 		if o.json {
 			return emit(struct {
 				SchemaVersion int `json:"schemaVersion"`
 				model.RunSpec
-			}{1, spec}, 0)
+				Launch any `json:"launch"`
+			}{1, spec, launch}, 0)
 		}
 		heading(out, spec.Summary, statusText(spec.Summary))
 		application(out, spec.Application)
@@ -158,60 +186,51 @@ func Main(ctx context.Context, args []string, stdin io.Reader, out, stderr io.Wr
 			detail(out, "Directory", b.WorkingDir)
 			environment(out, b.Env, b.InheritEnv)
 		}
-		diagnostics(stderr, spec.Diagnostics)
+		fmt.Fprintln(out)
+		if plan.Blocked {
+			fmt.Fprintln(out, "Running it is blocked. See the diagnostics.")
+		} else {
+			fmt.Fprintln(out, "Running it starts")
+			launchSteps(out, plan)
+			launchNotes(out, plan)
+		}
+		diagnostics(stderr, plan.Diagnostics)
 		return 0
 	}
 
-	tools := planner.Inspect(root)
 	plan := planner.New(spec, tools, o.overrides)
-	if o.command == "plan" {
-		if o.json {
-			return emit(plan, plan.ExitCode)
-		}
-		heading(out, spec.Summary, plan.Status)
-		if plan.Blocked {
-			detail(out, "Launch", "Blocked. See diagnostics.")
-		} else {
-			detail(out, "Launch", "Requires --trust")
-		}
-		for i, step := range plan.Steps {
-			fmt.Fprintf(out, "\n%d. %s\n", i+1, strings.ReplaceAll(step.Kind, "_", " "))
-			if step.Gradle != "" {
-				detail(out, "Gradle", step.Gradle)
-				if step.ProjectPath != "" {
-					detail(out, "Project", step.ProjectPath)
-				}
-			}
-			application(out, step.Application)
-			if b := step.Invocation; b != nil {
-				detail(out, "Executable", b.Executable)
-				detail(out, "Arguments", fmt.Sprintf("%q", b.Args.Redacted()))
-				detail(out, "Directory", b.WorkingDir)
-				environment(out, b.Env, b.InheritEnv)
-			}
-		}
-		diagnostics(stderr, plan.Diagnostics)
-		return plan.ExitCode
-	}
-	// All process creation, including the project graph query, is below this gate.
 	if plan.ExitCode == 2 {
 		return fail(2, plan.Diagnostics...)
-	}
-	if !o.trust {
-		message := fmt.Sprintf("Selected [%d] %q. Running it can execute arbitrary repository code.", spec.Index, spec.Name)
-		d := model.Error("E_TRUST_REQUIRED", message, retryHint(o, os.Args[0]))
-		return fail(6, append([]model.Diagnostic{d}, plan.Diagnostics...)...)
 	}
 	if plan.Blocked {
 		return fail(plan.ExitCode, plan.Diagnostics...)
 	}
-	for _, d := range plan.Diagnostics {
-		if d.Severity == "warning" {
-			diagnostics(stderr, []model.Diagnostic{d})
+	// All process creation, including the project graph query, is below
+	// the confirmation. Without --batch a terminal must be able to answer.
+	var ask func(context.Context, string) bool
+	if !o.batch {
+		if ask = prompter(stdin, stderr); ask == nil {
+			message := fmt.Sprintf("Cannot ask before running [%d] %q because stdin or stderr is not a terminal.", spec.Index, spec.Name)
+			return fail(2, model.Error("E_CONFIRMATION_REQUIRED", message, "Repeat the command with --batch before any -- to start without asking."))
 		}
 	}
-	if plan.Wrapper {
-		fmt.Fprintln(stderr, "Using the repository wrapper. It may download its declared build tool distribution.")
+	verb := "Run"
+	if o.command == "debug" {
+		verb = "Debug"
+	}
+	var summary bytes.Buffer
+	if o.batch && o.quiet {
+		diagnostics(&summary, dropped(plan))
+	} else {
+		launchSummary(&summary, verb, spec.Summary, plan)
+	}
+	// Never ask about a summary the user could not see.
+	if _, err := stderr.Write(summary.Bytes()); err != nil && ask != nil {
+		return 1
+	}
+	if ask != nil && !ask(ctx, verb+"? [Y/n] ") {
+		fmt.Fprintln(stderr, "Cancelled. Nothing was started.")
+		return 1
 	}
 	if plan.Invocation != nil {
 		code, d := process.Run(ctx, *plan.Invocation, stdin, out, stderr)
@@ -219,9 +238,6 @@ func Main(ctx context.Context, args []string, stdin io.Reader, out, stderr io.Wr
 			return fail(code, *d)
 		}
 		return code
-	}
-	if slices.Contains(plan.App.Defaulted, "buildBeforeLaunch") {
-		fmt.Fprintln(stderr, "No before-launch list specified. Using the standard Make default.")
 	}
 	rt, d := gradle.Resolve(ctx, plan, stderr)
 	if d != nil {
@@ -232,11 +248,6 @@ func Main(ctx context.Context, args []string, stdin io.Reader, out, stderr io.Wr
 	}
 	for _, field := range rt.Ignored {
 		fmt.Fprintf(stderr, "Ignoring [%s]  Compile-only dependencies stay off the runtime classpath.\n", display(field))
-	}
-	if debug := plan.Debug; debug != nil {
-		// jdb -attach means shared memory on Windows. Name the socket connector.
-		host, port, _ := strings.Cut(debug.Address, ":")
-		fmt.Fprintf(stderr, "Starting JVM with JDWP on %s (suspend=%t). Attach a debugger, for example\n  jdb -connect com.sun.jdi.SocketAttach:hostname=%s,port=%s\n", debug.Address, debug.Suspend, host, port)
 	}
 	var code int
 	if plan.JUnit != nil {
@@ -296,7 +307,7 @@ func (r inventory) print(out, stderr io.Writer) {
 		if r.workspace {
 			suffix = " --workspace"
 		}
-		fmt.Fprintf(out, "\nTry runs show 0%s or runs plan 0%s. Numbers may change. Use full IDs in scripts.\n", suffix, suffix)
+		fmt.Fprintf(out, "\nTry runs show 0%s or runs run 0%s. Numbers may change. Use full IDs in scripts.\n", suffix, suffix)
 		for _, s := range r.Configurations {
 			if statusText(s) == "ignorable" {
 				fmt.Fprintln(out, "Ignorable entries launch with --ignore-unsupported, without their unsupported settings.")

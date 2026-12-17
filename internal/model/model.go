@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode"
 )
 
 const (
@@ -130,7 +131,7 @@ type JDK struct {
 type Application struct {
 	MainClass   string      `json:"mainClass,omitempty"`
 	Module      string      `json:"module,omitempty"`
-	VMArgs      Arguments   `json:"vmArgs"`
+	VMArgs      VMArguments `json:"vmArgs"`
 	ProgramArgs Arguments   `json:"programArgs"`
 	Env         Environment `json:"env"`
 	InheritEnv  bool        `json:"inheritEnv"`
@@ -167,36 +168,102 @@ func (e Environment) MarshalJSON() ([]byte, error) {
 
 type Arguments []string
 
-var sensitiveKey = regexp.MustCompile(`(?i)(password|passwd|passphrase|secret|token|(api|access|private)[._-]?key|authorization|credentials?|spring\.application\.json)(\[\d+\])?$`)
-var embeddedSecret = regexp.MustCompile(`(?i)(://[^\s/@]+@|[?&;](password|passwd|secret|token|access_token|api[._-]?key)=)`)
+// sensitiveWord matches names that usually hold a secret.
+const sensitiveWord = `(password|passwd|passphrase|secret|token|(api|access|private|secret)[._-]?key|authorization|credentials?|signature)`
+
+var sensitiveKey = regexp.MustCompile(`(?i)(` + sensitiveWord + `|spring\.application\.json)(\[\d+\])?$`)
+
+// URL credentials and query parameters ending in a sensitive word, such as
+// client_secret, refresh_token, access_key or X-Amz-Signature.
+var embeddedSecret = regexp.MustCompile(`(?i)(://[^\s/@]+@|[?&;][\w.-]*` + sensitiveWord + `=)`)
+
+// HTTP headers passed as one argument, as in -H "Authorization: Bearer x".
+var headerSecret = regexp.MustCompile(`(?i)^\s*((?:proxy-)?authorization|cookie|[\w-]*` + sensitiveWord + `)\s*:\s*\S`)
+
+// header masks the value of a sensitive header.
+func header(s string) (string, bool) {
+	m := headerSecret.FindStringSubmatchIndex(s)
+	if m == nil {
+		return s, false
+	}
+	return s[m[2]:m[3]] + ": <redacted>", true
+}
+
+// nested reports whether s holds a command line with a secret, as the
+// values of --args=--password=x or -Dexec.args=--token x do.
+func nested(s string) bool {
+	words := strings.Fields(s)
+	return len(words) > 0 && !slices.Equal(redact(words, false), words)
+}
 
 // Inspection retains the argument boundaries. Only the original array is
 // passed to Java. Arbitrary positional secrets cannot be identified reliably.
+// A sensitive flag masks the following argument, which is still inspected
+// as a flag of its own. Program and build arguments are masked this way
+// even when the value starts with '-', as in --password -s3cret.
 func (a Arguments) Redacted() []string {
-	out := slices.Clone([]string(a))
-	for i := 0; i < len(out); i++ {
-		key, value, assigned := strings.Cut(out[i], "=")
-		if embeddedSecret.MatchString(key) {
-			out[i] = "<redacted>"
-			continue
-		}
-		if assigned && embeddedSecret.MatchString(value) {
-			out[i] = key + "=<redacted>"
-			continue
-		}
-		if !sensitiveKey.MatchString(key) {
-			continue
-		}
-		if assigned {
-			out[i] = key + "=<redacted>"
-		} else if strings.HasPrefix(key, "-") && i+1 < len(out) {
-			i++
-			out[i] = "<redacted>"
-		}
-	}
-	return out
+	return redact(a, false)
 }
 
 func (a Arguments) MarshalJSON() ([]byte, error) {
 	return json.Marshal(a.Redacted())
+}
+
+// VMArguments are JVM options. No JVM option with a sensitive name takes
+// the next argument as its value: a bare -Dname sets an empty property and
+// -ea:example.Token names a class. A following option is therefore always
+// shown, so the summary lists every option that runs. A following
+// positional value is masked.
+type VMArguments []string
+
+func (a VMArguments) Redacted() []string {
+	return redact(a, true)
+}
+
+func (a VMArguments) MarshalJSON() ([]byte, error) {
+	return json.Marshal(a.Redacted())
+}
+
+// redact masks secrets in a copy of a. Sensitive names and URL credentials
+// come first, so a masked value is never shown in part. Header and nested
+// command-line forms apply only to arguments that are not otherwise masked.
+func redact(a []string, jvm bool) []string {
+	const mask = "<redacted>"
+	out := slices.Clone(a)
+	for i, arg := range a {
+		// A value masked by the previous flag stays masked, but is still
+		// inspected as a flag of its own.
+		set := func(s string) {
+			if out[i] != mask {
+				out[i] = s
+			}
+		}
+		key, value, assigned := strings.Cut(arg, "=")
+		switch {
+		case embeddedSecret.MatchString(key), strings.Contains(key, "://") && embeddedSecret.MatchString(arg):
+			// A URL before the first '=' can hold a credential containing
+			// '=', as in https://user:a=b@host. Mask all of it.
+			out[i] = mask
+		case sensitiveKey.MatchString(key):
+			if assigned {
+				set(key + "=" + mask)
+			} else if strings.HasPrefix(key, "-") && i+1 < len(out) && !(jvm && strings.HasPrefix(a[i+1], "-")) {
+				out[i+1] = mask
+			}
+		case assigned && embeddedSecret.MatchString(value):
+			set(key + "=" + mask)
+		default:
+			if masked, ok := header(arg); ok {
+				set(masked)
+			} else if assigned && nested(value) {
+				// The value is shorter than arg, so the recursion ends.
+				set(key + "=" + mask)
+			} else if !assigned && strings.ContainsFunc(arg, unicode.IsSpace) && nested(arg) {
+				set(mask)
+			} else if masked, ok := header(value); assigned && ok {
+				set(key + "=" + masked)
+			}
+		}
+	}
+	return out
 }

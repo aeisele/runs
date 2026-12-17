@@ -13,9 +13,10 @@ import (
 
 type options struct {
 	command, target, root string
-	json, trust, help     bool
-	workspace             bool
-	overrides             planner.Overrides
+	json, help, workspace bool
+	// batch launches without confirmation. quiet hides its summary.
+	batch, quiet bool
+	overrides    planner.Overrides
 }
 
 func parse(args []string) (options, error) {
@@ -25,7 +26,7 @@ func parse(args []string) (options, error) {
 		args = args[:i]
 	}
 	o.json = slices.Contains(args, "--json")
-	var debug, noSuspend bool
+	var noSuspend bool
 	port := 0
 	var argsAfterCommand []string
 	for i := 0; i < len(args); i++ {
@@ -34,14 +35,16 @@ func parse(args []string) (options, error) {
 		case "--json":
 		case "--help", "-h":
 			o.help = true
+		case "--batch":
+			o.batch = true
+		case "--quiet":
+			o.quiet = true
 		case "--trust":
-			o.trust = true
+			return o, errors.New("--trust is no longer needed. At a terminal, run and debug ask before starting anything. Add --batch to start without asking.")
 		case "--workspace":
 			o.workspace = true
 		case "--ignore-unsupported":
 			o.overrides.IgnoreUnsupported = true
-		case "--debug":
-			debug = true
 		case "--no-suspend":
 			noSuspend = true
 		case "--port":
@@ -78,6 +81,9 @@ func parse(args []string) (options, error) {
 				return o, errors.New("Unknown option. Check the flags for this command.")
 			}
 			if o.command == "" {
+				if arg == "plan" {
+					return o, errors.New("runs plan was replaced by runs show, which also shows what run starts.")
+				}
 				if arg != "--version" && !slices.Contains(commands, arg) {
 					return o, errors.New("Unknown command.")
 				}
@@ -100,7 +106,7 @@ func parse(args []string) (options, error) {
 		return o, nil
 	}
 	switch o.command {
-	case "show", "plan", "run", "debug":
+	case "show", "run", "debug":
 		if len(argsAfterCommand) > 1 {
 			return o, fmt.Errorf("Choose one configuration. Quote names with spaces, for example %s.", example(o.command, `"My App"`))
 		}
@@ -120,26 +126,23 @@ func parse(args []string) (options, error) {
 			return o, errors.New("This command takes no configuration. Try runs show 0 to inspect one.")
 		}
 	}
-	if debug && o.command != "plan" {
-		return o, errors.New("Use runs debug to launch or runs plan --debug to inspect.")
-	}
-	if debug || o.command == "debug" {
+	if o.command == "debug" {
 		o.overrides.Debug = planner.NewDebug(port, noSuspend)
 	} else if port != 0 || noSuspend {
-		return o, errors.New("--port and --no-suspend require debug or plan --debug.")
+		return o, errors.New("--port and --no-suspend require runs debug.")
 	}
 	launch := o.command == "run" || o.command == "debug"
 	if launch && o.json {
-		return o, errors.New("Run and debug do not support --json. Use runs plan 0 --json for inspection.")
+		return o, errors.New("Run and debug do not support --json. Use runs show 0 --json for inspection.")
 	}
 	if !launch && o.overrides.Extra != nil {
 		return o, errors.New("Only run and debug accept arguments after --.")
 	}
-	if !launch && o.command != "plan" && (o.overrides.Module != "" || o.overrides.JavaHome != "") {
-		return o, errors.New("Only plan, run and debug accept --module or --java-home.")
+	if !launch && (o.overrides.Module != "" || o.overrides.JavaHome != "") {
+		return o, errors.New("Only run and debug accept --module or --java-home.")
 	}
-	if !launch && o.command != "plan" && o.command != "" && o.overrides.IgnoreUnsupported {
-		return o, errors.New("Only plan, run and debug accept --ignore-unsupported.")
+	if !launch && o.command != "" && o.overrides.IgnoreUnsupported {
+		return o, errors.New("Only run and debug accept --ignore-unsupported.")
 	}
 	return o, nil
 }

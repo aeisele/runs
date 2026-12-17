@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -19,6 +21,22 @@ func invoke(t *testing.T, code int, args ...string) (string, string) {
 		t.Fatalf("%v: exit %d (want %d)\n%s\n%s", args, got, code, out.String(), stderr.String())
 	}
 	return out.String(), stderr.String()
+}
+
+// answer replaces the terminal prompt with a fixed reply and records the
+// questions asked.
+func answer(t *testing.T, reply bool) *[]string {
+	t.Helper()
+	asked := &[]string{}
+	saved := prompter
+	prompter = func(io.Reader, io.Writer) func(context.Context, string) bool {
+		return func(_ context.Context, question string) bool {
+			*asked = append(*asked, question)
+			return reply
+		}
+	}
+	t.Cleanup(func() { prompter = saved })
+	return asked
 }
 
 func jsonCommand(t *testing.T, code int, args ...string) string {
@@ -59,9 +77,11 @@ func TestInventoryAndLookup(t *testing.T) {
 		{0, []string{"show", b}, []string{"demo.Main"}},
 		{3, []string{"show", "Duplicate"}, []string{"E_AMBIGUOUS_NAME", a, b}},
 		{3, []string{"show", "duplicate"}, []string{"E_CONFIG_NOT_FOUND"}},
-		{4, []string{"plan", "Tests"}, []string{"E_UNSUPPORTED_JUNIT_SELECTOR", `"blocked":true`}},
+		{0, []string{"show", "Tests"}, []string{"E_UNSUPPORTED_JUNIT_SELECTOR", `"launch":{"blocked":true,"steps":[],"diagnostics":[]}`}},
 		{2, []string{"show"}, []string{"E_USAGE"}},
-		{2, []string{"run", "Tests", "--trust"}, []string{"E_USAGE"}},
+		{2, []string{"run", "Tests", "--batch"}, []string{"E_USAGE", "--json"}},
+		{2, []string{"plan", "Tests"}, []string{"E_USAGE", "runs show"}},
+		{2, []string{"run", "Tests", "--trust"}, []string{"E_USAGE", "--batch"}},
 		{2, []string{"list", "--unknown"}, []string{"E_USAGE"}},
 	} {
 		out := jsonCommand(t, tc.code, append([]string{"--root", root}, tc.args...)...)
@@ -73,7 +93,7 @@ func TestInventoryAndLookup(t *testing.T) {
 	}
 }
 
-func TestPassiveCommandsAndTrust(t *testing.T) {
+func TestPassiveCommandsAndConfirmation(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("uses POSIX recording scripts")
 	}
@@ -102,18 +122,23 @@ func TestPassiveCommandsAndTrust(t *testing.T) {
 	t.Setenv("MARKER", marker)
 	t.Setenv("PATH", root)
 	t.Setenv("JAVA_HOME", "")
-	// Even --trust must not turn a passive command into a dynamic query.
-	for _, args := range [][]string{{"list"}, {"doctor"}, {"show", "Demo"}, {"plan", "Demo"}} {
-		args = append(args, "--root", root, "--trust")
+	// Even --batch must not turn a passive command into a dynamic query.
+	for _, args := range [][]string{{"list"}, {"doctor"}, {"show", "Demo"}} {
+		args = append(args, "--root", root, "--batch")
 		out, stderr := invoke(t, 0, args...)
 		doc := jsonCommand(t, 0, args...)
 		if strings.Contains(out+stderr+doc, "private-value") {
 			t.Fatal("leaked environment value")
 		}
-		if args[0] == "plan" {
-			for _, part := range []string{`"requiresTrust":true`, `"blocked":false`, `"classpath":"deferred"`, `"status":"needs_resolution"`, "gradlew", "API_KEY", "redacted"} {
+		if args[0] == "show" {
+			for _, part := range []string{`"blocked":false`, `"classpath":"deferred"`, `"status":"needs_resolution"`, "gradlew", "API_KEY", "redacted"} {
 				if !strings.Contains(doc, part) {
 					t.Errorf("missing %s in %s", part, doc)
+				}
+			}
+			for _, part := range []string{"Running it starts", "1. Gradle finds", "gradlew", "2. Java starts demo.Main", "--token '<redacted>'", "sets API_KEY"} {
+				if !strings.Contains(out, part) {
+					t.Errorf("missing %s in %s", part, out)
 				}
 			}
 		}
@@ -122,9 +147,13 @@ func TestPassiveCommandsAndTrust(t *testing.T) {
 		}
 	}
 	run := []string{"run", "Demo", "--root", root}
-	invoke(t, 6, run...)
-	invoke(t, 6, append(run, "--", "--trust")...)
-	invoke(t, 5, append(run, "--trust", "--java-home", root)...)
+	// Without a terminal and without --batch nothing can be confirmed.
+	_, stderr := invoke(t, 2, run...)
+	if !strings.Contains(stderr, "E_CONFIRMATION_REQUIRED") || !strings.Contains(stderr, "--batch") || strings.Contains(stderr, "Gradle finds") {
+		t.Fatal(stderr)
+	}
+	invoke(t, 2, append(run, "--", "--batch")...)
+	invoke(t, 5, append(run, "--batch", "--java-home", root)...)
 	for _, field := range []string{
 		`<option name="WORKING_DIRECTORY" value="missing"/>`,
 		`<option name="PROGRAM_PARAMETERS" value="$FilePath$"/>`,
@@ -133,9 +162,11 @@ func TestPassiveCommandsAndTrust(t *testing.T) {
 		`<customPlugin/>`,
 	} {
 		write(file, strings.Replace(config, "</configuration>", field+"</configuration>", 1))
-		_, errOut := invoke(t, 4, append(run, "--trust")...)
-		if strings.Contains(errOut, "private-value") {
-			t.Fatal("environment exposed in diagnostic")
+		// Blocked launches never reach the summary or the prompt.
+		asked := answer(t, true)
+		_, errOut := invoke(t, 4, run...)
+		if strings.Contains(errOut, "private-value") || strings.Contains(errOut, "Gradle finds") || len(*asked) != 0 {
+			t.Fatal("blocked launch was summarized or exposed the environment", errOut)
 		}
 	}
 	const spring = `<configuration name="Demo" type="SpringBootApplicationConfigurationType">
@@ -147,32 +178,122 @@ func TestPassiveCommandsAndTrust(t *testing.T) {
         </param></additionalParameters>
         </configuration>`
 	write(file, spring)
-	for _, args := range [][]string{{"list"}, {"doctor"}, {"show", "Demo"}, {"plan", "Demo"}} {
+	for _, args := range [][]string{{"list"}, {"doctor"}, {"show", "Demo"}} {
 		args = append(args, "--root", root)
 		out, stderr := invoke(t, 0, args...)
 		doc := jsonCommand(t, 0, args...)
 		if strings.Contains(out+stderr+doc, "private-value") {
 			t.Fatal("exposed Spring override")
 		}
-		if args[0] == "plan" && (!strings.Contains(doc, "redacted") || !strings.Contains(doc, "additionalParameters") || !strings.Contains(out, "additionalParameters")) {
-			t.Fatal(doc)
+		if args[0] == "show" && (!strings.Contains(doc, "redacted") || !strings.Contains(doc, "additionalParameters") || !strings.Contains(out, "'-Ddb.password=<redacted>' from additionalParameters")) {
+			t.Fatal(out, doc)
 		}
 	}
-	invoke(t, 6, run...)
+	// A declined launch shows the commands and starts nothing.
+	asked := answer(t, false)
+	_, stderr = invoke(t, 1, run...)
+	if strings.Contains(stderr, "private-value") || !strings.Contains(stderr, "Run [0] Demo") || !strings.Contains(stderr, "Cancelled") ||
+		!strings.Contains(stderr, "'-Ddb.password=<redacted>' from additionalParameters") || len(*asked) != 1 || (*asked)[0] != "Run? [Y/n] " {
+		t.Fatal(stderr, *asked)
+	}
+	// Never ask about a summary that could not be written.
+	asked = answer(t, true)
+	if code := Main(context.Background(), run, nil, io.Discard, failingWriter{}); code != 1 || len(*asked) != 0 {
+		t.Fatal("asked without a visible summary", code)
+	}
 	write(file, strings.Replace(spring, "</configuration>", `<option name="VM_PARAMETERS" value="-Ddb.password=private-value"/></configuration>`, 1))
-	invoke(t, 4, append(run, "--trust")...)
+	invoke(t, 4, append(run, "--batch")...)
 	if _, err := os.Stat(marker); !os.IsNotExist(err) {
-		t.Fatal("passive, blocked or untrusted invocation executed a tool")
+		t.Fatal("passive, blocked or declined invocation executed a tool")
 	}
 	write(file, config)
-	_, errOut := invoke(t, 5, append(run, "--trust")...)
-	if _, err := os.Stat(marker); err != nil || !strings.Contains(errOut, "E_GRADLE_PROBE_FAILED") {
-		t.Fatalf("trusted wrapper did not run: %v %s", err, errOut)
+	asked = answer(t, true)
+	_, stderr = invoke(t, 5, run...)
+	if _, err := os.Stat(marker); err != nil || !strings.Contains(stderr, "E_GRADLE_PROBE_FAILED") || len(*asked) != 1 {
+		t.Fatalf("confirmed wrapper did not run: %v %s", err, stderr)
+	}
+	// Batch sessions never ask. --quiet hides the summary but not errors.
+	if err := os.Remove(marker); err != nil {
+		t.Fatal(err)
+	}
+	asked = answer(t, false)
+	_, stderr = invoke(t, 5, append(run, "--batch")...)
+	if _, err := os.Stat(marker); err != nil || len(*asked) != 0 || !strings.Contains(stderr, "Run [0] Demo") || !strings.Contains(stderr, "The repository wrapper") {
+		t.Fatalf("batch: %v %s", err, stderr)
+	}
+	_, stderr = invoke(t, 5, append(run, "--batch", "--quiet")...)
+	if strings.Contains(stderr, "Run [0]") || strings.Contains(stderr, "wrapper") || !strings.Contains(stderr, "E_GRADLE_PROBE_FAILED") {
+		t.Fatal(stderr)
 	}
 }
 
+type failingWriter struct{}
+
+func (failingWriter) Write([]byte) (int, error) { return 0, os.ErrClosed }
+
+func TestConfirmationKeys(t *testing.T) {
+	for _, tc := range []struct {
+		keys []string
+		want bool
+	}{
+		{[]string{"", "\r"}, true},
+		{[]string{"y"}, true},
+		{[]string{"", "x", "\r"}, false},
+		{[]string{"\x1bn", "\r"}, false},
+		{[]string{"up", "\r"}, false},
+		{[]string{"esc"}, false},
+		{[]string{"\x03"}, false},
+		{[]string{}, false},
+	} {
+		keys := tc.keys
+		next := func() (string, error) {
+			if len(keys) == 0 {
+				return "", io.EOF
+			}
+			k := keys[0]
+			keys = keys[1:]
+			return k, nil
+		}
+		var out bytes.Buffer
+		if got := decide(context.Background(), &out, next); got != tc.want {
+			t.Errorf("%q => %t", tc.keys, got)
+		}
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	if decide(ctx, io.Discard, func() (string, error) { cancel(); return "y", nil }) {
+		t.Fatal("answered after cancellation")
+	}
+	if decide(context.Background(), failingWriter{}, func() (string, error) { return "y", nil }) {
+		t.Fatal("confirmed without showing the answer")
+	}
+	// Input is discarded only once the question is written, so a key
+	// typed while that write blocks cannot answer it.
+	var events []string
+	var out recorder
+	out.write = func(p []byte) { events = append(events, "question") }
+	open := func() *screen {
+		events = append(events, "discard")
+		return &screen{restore: func() {}, key: func() (string, error) { return "n", nil }}
+	}
+	if confirm(context.Background(), &out, "Run? [Y/n] ", open) || !slices.Equal(events[:2], []string{"question", "discard"}) {
+		t.Fatal(events)
+	}
+	events = nil
+	if confirm(context.Background(), failingWriter{}, "Run? [Y/n] ", open) || len(events) != 0 {
+		t.Fatal("read a key for a question that was not shown:", events)
+	}
+}
+
+type recorder struct{ write func([]byte) }
+
+func (r *recorder) Write(p []byte) (int, error) {
+	r.write(p)
+	return len(p), nil
+}
+
 func TestOptions(t *testing.T) {
-	for _, args := range [][]string{{}, {"unknown"}, {"plan", "Demo", "--", "argument"}, {"show", "Demo", "--module", ":"}, {"plan", "Demo", "--module", "app"}, {"run", "Demo", "--root"}, {"run", "Demo", "--json"}} {
+	for _, args := range [][]string{{}, {"--batch"}, {"unknown"}, {"plan", "Demo"}, {"show", "Demo", "--", "argument"}, {"show", "Demo", "--module", ":"}, {"show", "Demo", "--ignore-unsupported"},
+		{"run", "Demo", "--module", "app"}, {"run", "Demo", "--root"}, {"run", "Demo", "--json"}, {"run", "Demo", "--trust"}, {"run", "--batch"}, {"show", "--batch"}} {
 		invoke(t, 2, args...)
 	}
 	for _, arg := range []string{"--version", "--help"} {

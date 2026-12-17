@@ -41,7 +41,8 @@ Do not silently resolve contradictory requirements.
 - Unsupported semantics must produce actionable diagnostics.
 - JSON output is a first-class public interface.
 - Do not execute repository code during passive discovery.
-- Require explicit trust before invoking repository code.
+- Invoke repository code only from run and debug, after
+  interactive confirmation or with --batch.
 - Never silently install tools.
 - Do not log environment values or secrets by default.
 
@@ -69,7 +70,7 @@ step before it is reported as done or committed.
 A major implementation step is a milestone or HANDOFF
 assignment, a new command or feature, or any change to
 discovery, parsing, normalization, planning, resolution,
-execution, trust, debugging or JSON output.
+execution, confirmation, debugging or JSON output.
 Documentation-only changes, typo fixes and purely
 mechanical refactors are exempt.
 
@@ -102,7 +103,7 @@ Replace <scope> with what to review, for example
     - behavior on Windows and macOS, not only Linux:
       paths, quoting, line endings, process handling;
     - repository code run during passive discovery
-      or without explicit trust;
+      or without confirmation or --batch;
     - arguments turned into shell strings;
     - execution-relevant settings silently dropped;
     - environment values or secrets written to output;

@@ -17,7 +17,7 @@
     Static execution planner
         |
         v
-    Trust gate
+    Launch summary, then confirmation or --batch
         |
         v
     Build-tool resolver
@@ -31,7 +31,9 @@
 Discovery, normalization and static planning must be
 usable without invoking any external process.
 
-The trust gate precedes all repository-code execution.
+The confirmation gate precedes all repository-code
+execution. show renders the same static plan as the launch
+summary without passing the gate.
 
 ## 2. Suggested repository structure
 
@@ -50,7 +52,6 @@ The trust gate precedes all repository-code execution.
             maven/
             java/
         process/
-        trust/
         diagnostics/
     testdata/
         intellij/
@@ -159,8 +160,8 @@ Keep terminal detection, presentation and completion in the CLI.
 Completion scripts request plain candidates from the executable
 and quote them using the shell's completion facilities. Never
 source project data. Help and completion bypass the execution
-pipeline. Menu choices return to the ordinary show, plan or run
-path with the original invocation's trust flag.
+pipeline. Menu choices return to the ordinary show, run or debug
+path, including the launch summary and confirmation.
 
 Use an alternate terminal screen on stderr with a pure selection
 model and bounded rendering. Platform adapters read individual
@@ -171,7 +172,7 @@ an explicit selector as for redirected streams.
 Pass workspace opt-in through root detection, discovery and
 completion. Decode only RunManager configurations, carry source
 and persistence metadata on the summary and plan, and reuse the
-same adapter and trust gate for private launches.
+same adapter and confirmation gate for private launches.
 
 Preserve names separately.
 
@@ -203,8 +204,12 @@ Plan steps may include:
 Static plans contain deferred steps instead of fabricated
 classpath or executable values.
 
-The resolver materializes deferred steps only after
-the trust gate succeeds.
+The plan is internal. show prints it and run prints it as
+the launch summary. One renderer serves both so the user
+confirms exactly what show describes.
+
+The resolver materializes deferred steps only after the
+launch is confirmed or --batch was given.
 
 ## 7. Gradle project mapping
 
@@ -331,18 +336,26 @@ handling. Reject arguments that cannot be passed safely.
 Do not claim full Windows support until actual
 Windows integration tests pass.
 
-## 11. Trust
+## 11. Confirmation
 
-Milestone 1 uses explicit invocation-scoped --trust.
+A launch proceeds after the user confirms the launch
+summary on the terminal, or immediately with --batch.
+Each confirmation covers one invocation. Nothing is
+remembered, which avoids repository identity, changed
+scripts and revocation.
 
-This avoids the complexity of persistent trust records,
-repository identity, changed scripts and trust revocation.
+Decide the session mode from the command line only. Check
+for terminals before printing the summary, so a launch
+that cannot be confirmed fails without side effects.
+Read the answer as one key in raw mode through the same
+platform adapters as the picker, so no child input is
+buffered. Restore the terminal before starting a process.
 
-Passive operations must remain passive regardless of
-whether --trust is supplied.
+Passive operations remain passive in every mode.
 
 Test that a repository containing a malicious wrapper
-cannot cause execution during list/show/plan/doctor.
+cannot cause execution during list, show or doctor, after
+a declined confirmation or without a terminal and --batch.
 
 ## 12. Diagnostics
 
@@ -371,7 +384,7 @@ Suggested codes:
     E_JDK_UNRESOLVED
     E_TOOL_NOT_FOUND
     E_WRAPPER_UNUSABLE
-    E_TRUST_REQUIRED
+    E_CONFIRMATION_REQUIRED
     E_GRADLE_PROBE_FAILED
     E_CLASSPATH_UNRESOLVED
     E_PROCESS_START_FAILED
@@ -402,7 +415,7 @@ Use table-driven unit tests for:
 - Planning
 - JSON serialization
 - Redaction
-- Trust enforcement
+- Confirmation and batch gating
 
 Use fake process runners for resolver unit tests.
 

@@ -208,6 +208,35 @@ the launch. Add a picker toggle that shows runnable entries
 only. Verify real launches with dropped settings, including
 Spring Boot with compile-only dependencies.
 
+## Milestone 1N: Confirmation and batch sessions
+
+Replace `--trust` and the plan command with the
+[interactive and batch sessions](SPEC.md#interactive-and-batch-sessions)
+of the specification. Where earlier milestones mention trust or
+plan, this milestone takes precedence.
+
+1. Remove `--trust`, exit code 6 and the retry hint. Add `--batch`
+   and `--quiet` to every command.
+2. Render the static plan as a launch summary on stderr. Use the
+   same renderer for show. List each process in order with its
+   executable, directory and environment changes, the full
+   argument array of a build command or the final JVM, pending
+   values, the debug endpoint and dropped settings. Fold the
+   wrapper and Make-default notices into the summary.
+3. Interactively, check for terminal stdin and stderr, print the
+   summary and read one key. Start nothing on any answer other
+   than Enter or y. Without a terminal or --batch, exit 2
+   before printing the summary.
+4. In batch sessions start without prompting. Suppress the
+   summary and notices with --quiet but keep warnings and errors.
+5. Remove the plan command and `plan --debug`. Add the `launch`
+   object to `show --json`. Drop Plan from the picker and send
+   its Run and Debug choices through the same confirmation.
+6. Update help, completion, README and all tests. Verify with real
+   keystrokes that Enter launches, n and Ctrl-C start nothing, the
+   child still receives stdin, redirected streams without --batch
+   start nothing and --batch --quiet prints only child output.
+
 ## Required test matrix
 
 | Scenario | Expected result |
@@ -234,15 +263,17 @@ Spring Boot with compile-only dependencies.
 | Explicitly disabled build | No unintended build |
 | Missing JDK | Actionable diagnostic |
 | Missing wrapper executable | Actionable diagnostic |
-| Missing trust | No execution |
+| Declined confirmation | No execution, exit 1 |
+| No terminal and no --batch | No execution, exit 2 |
+| --batch | Summary on stderr, no prompt |
+| --batch --quiet | No summary, warnings and errors kept |
 | Malicious wrapper in passive command | No execution |
 | Child exits 42 | runs exits 42 |
 | Invalid XML | Structured diagnostic |
 | Windows wrapper arguments | Safely preserved or rejected |
 | List positions | Contiguous from zero, unchanged by menu filters |
 | Numeric names and duplicate names | Reachable by full ID |
-| Missing trust with a numeric selector | Exit 6 with a safe retry command |
-| Help, JSON, pipes and shell completion | No selection prompt or project execution |
+| Help, JSON, pipes and shell completion | No picker, prompt or project execution |
 | Terminal cancellation | No launch or persistent state |
 
 ## Milestone 2: VS Code interoperability

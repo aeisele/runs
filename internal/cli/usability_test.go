@@ -32,16 +32,16 @@ func TestSelectorInventory(t *testing.T) {
 			}
 		}
 	}
-	plan := jsonCommand(t, 4, "plan", "2", "--root", root)
-	if !strings.Contains(plan, `"configurationIndex":2`) || !strings.Contains(plan, ids[2]) || !strings.Contains(plan, "JUnit") {
-		t.Fatal(plan)
+	show := jsonCommand(t, 0, "show", "2", "--root", root)
+	if !strings.Contains(show, `"index":2`) || !strings.Contains(show, ids[2]) || !strings.Contains(show, "JUnit") || !strings.Contains(show, `"blocked":true`) {
+		t.Fatal(show)
 	}
 	for _, query := range []string{"3", strings.Repeat("9", 100)} {
 		if doc := jsonCommand(t, 3, "show", query, "--root", root); !strings.Contains(doc, "E_INDEX_OUT_OF_RANGE") || !strings.Contains(doc, "0 through 2") {
 			t.Fatal(doc)
 		}
 	}
-	_, stderr := invoke(t, 4, "run", "2", "--trust", "--root", root)
+	_, stderr := invoke(t, 4, "run", "2", "--batch", "--root", root)
 	if !strings.Contains(stderr, "JUnit") {
 		t.Fatal(stderr)
 	}
@@ -86,7 +86,7 @@ func TestUsageAndHelp(t *testing.T) {
 			t.Fatalf("%s: %q, %q, %q", command, out, long, short)
 		}
 	}
-	for _, command := range []string{"show", "plan", "run"} {
+	for _, command := range []string{"show", "run", "debug"} {
 		_, stderr := invoke(t, 2, command)
 		if !strings.Contains(stderr, "runs "+command+" 0") || !strings.Contains(stderr, "runs list") {
 			t.Fatal(stderr)
@@ -103,26 +103,73 @@ func TestUsageAndHelp(t *testing.T) {
 	invoke(t, 2, "help", "unknown")
 }
 
-func TestUntrustedRetry(t *testing.T) {
-	exe := "./my tools/runs"
-	want := "'./my tools/runs' run 0 --trust --root 'Kate'\\''s project'"
+func TestConfirmationSummary(t *testing.T) {
+	// A recording wrapper stands in for Gradle. Declined launches must
+	// leave it untouched.
+	dir := t.TempDir()
+	xml, err := os.ReadFile(filepath.Join("..", "..", "testdata", "gradle-java", ".run", "Example.run.xml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, ".run"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "work dir"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	wrapper, script := "gradlew", "#!/bin/sh\ntouch marker\n"
 	if runtime.GOOS == "windows" {
-		exe = `C:\my tools\runs.exe`
-		want = `& 'C:\my tools\runs.exe' run 0 --trust --root 'Kate''s project'`
+		wrapper, script = "gradlew.bat", "@echo invoked>marker\r\n"
 	}
-	if hint := retryHint(options{target: "0", root: "Kate's project"}, exe); !strings.HasSuffix(hint, want) {
-		t.Fatal(hint)
-	}
-	root := filepath.Join("..", "..", "testdata", "gradle-java")
-	_, stderr := invoke(t, 6, "--root", root, "run", "0", "--module", ":")
-	for _, part := range []string{`Selected [0] "Example"`, "runs run 0 --trust --root", "--module :"} {
-		if !strings.Contains(stderr, part) {
-			t.Fatal(stderr)
+	for path, content := range map[string]string{"settings.gradle": "", ".run/Example.run.xml": string(xml), wrapper: script} {
+		if err := os.WriteFile(filepath.Join(dir, path), []byte(content), 0755); err != nil {
+			t.Fatal(err)
 		}
 	}
-	_, stderr = invoke(t, 6, "--root", root, "run", "0", "--", "--trust", "secret")
-	if strings.Contains(stderr, "secret") || !strings.Contains(stderr, "--trust immediately before --") {
+	t.Chdir(dir)
+	_, stderr := invoke(t, 2, "run", "0")
+	if !strings.Contains(stderr, `[0] "Example"`) || !strings.Contains(stderr, "--batch before any --") {
 		t.Fatal(stderr)
+	}
+	asked := answer(t, false)
+	_, stderr = invoke(t, 1, "run", "0", "--module", ":", "--", "--token", "secret", "two words", "-DB_PASSWORD", "secret")
+	for _, part := range []string{"Run [0] Example  ·  Application  ·  intellij:.run/Example.run.xml#0", "Gradle finds project :, builds its main classes, resolves the main runtime classpath and selects Java",
+		wrapper, "<java selected by Gradle> '-Dmode=local demo' -cp <main runtime classpath> example.Main --message 'hello world' ''", "--token '<redacted>' 'two words'",
+		string(filepath.Separator) + "work dir\n", "environment inherited, sets APP_ENV", "Cancelled"} {
+		if !strings.Contains(stderr, part) {
+			t.Errorf("missing %q in\n%s", part, stderr)
+		}
+	}
+	if strings.Contains(stderr, "secret") || strings.Contains(stderr, "development") || len(*asked) != 1 {
+		t.Fatal(stderr)
+	}
+	_, stderr = invoke(t, 1, "debug", "0", "--port", "5123", "--no-suspend")
+	if (*asked)[1] != "Debug? [Y/n] " || !strings.Contains(stderr, "Debug [0] Example") || !strings.Contains(stderr, "-agentlib:jdwp=transport=dt_socket,server=y,suspend=n,address=127.0.0.1:5123") ||
+		!strings.Contains(stderr, "hostname=127.0.0.1,port=5123") || strings.Contains(stderr, "waits for a debugger") {
+		t.Fatal(stderr)
+	}
+	if _, err := os.Stat("marker"); !os.IsNotExist(err) {
+		t.Fatal("a declined launch ran the wrapper")
+	}
+	answer(t, true)
+	invoke(t, 5, "run", "0")
+	if _, err := os.Stat("marker"); err != nil {
+		t.Fatal("a confirmed launch did not run the wrapper", err)
+	}
+}
+
+func TestQuoteArg(t *testing.T) {
+	for in, want := range map[string]string{"plain-1.0:a=b,c": "plain-1.0:a=b,c", "": "''", "two words": "'two words'", "a\nb": `"a\nb"`, "ü": "ü"} {
+		if got := quoteArg(in); got != want {
+			t.Errorf("%q => %q, want %q", in, got, want)
+		}
+	}
+	want := `'it'\''s'`
+	if runtime.GOOS == "windows" {
+		want = `'it''s'`
+	}
+	if got := quoteArg("it's"); got != want {
+		t.Fatal(got)
 	}
 }
 
@@ -133,14 +180,17 @@ func TestCompletion(t *testing.T) {
 		want, exclude string
 	}{
 		{[]string{"sh"}, "show", "run"},
-		{[]string{"show", "--"}, "--json", "--trust"},
-		{[]string{"run", "0", "--"}, "--trust", "--json"},
-		{[]string{"run", "0", "--trust", "--"}, "--module", "--trust"},
-		{[]string{"run", "--root", filepath.Join("..", "..", "testdata", "maven"), "0", "--"}, "--trust", "--module"},
+		{[]string{"show", "--"}, "--json", "--batch"},
+		{[]string{"run", "0", "--"}, "--batch", "--json"},
+		{[]string{"run", "0", "--"}, "--module", "--quiet"},
+		{[]string{"run", "0", "--batch", "--"}, "--quiet", "--batch"},
+		{[]string{"debug", "0", "--"}, "--port", "--json"},
+		{[]string{"run", "--root", filepath.Join("..", "..", "testdata", "maven"), "0", "--"}, "--batch", "--module"},
 		{[]string{"completion", "z"}, "zsh", "bash"},
-		{[]string{"--root", root, "plan", ""}, "0", "Duplicate"},
+		{[]string{"p"}, "", "plan"},
+		{[]string{"--root", root, "run", ""}, "0", "Duplicate"},
 		{[]string{"show", "--root", root, "intellij:"}, "intellij:.run/duplicate.run.xml#1", "Tests"},
-		{[]string{"run", "0", "--", ""}, "", "--trust"},
+		{[]string{"run", "0", "--", ""}, "", "--batch"},
 	} {
 		out, stderr := invoke(t, 0, append([]string{"__complete"}, tc.words...)...)
 		lines := strings.Split(strings.TrimSpace(out), "\n")

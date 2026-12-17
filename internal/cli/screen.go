@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"runs/internal/model"
+	"runs/internal/planner"
 )
 
 type screen struct {
@@ -23,7 +24,7 @@ type screen struct {
 
 // pickConfiguration draws on out, an already opened terminal screen, and
 // restores the terminal before returning. It returns false on cancellation.
-func pickConfiguration(ctx context.Context, term *screen, out io.Writer, r inventory, specs []model.RunSpec, o options) (string, string, bool) {
+func pickConfiguration(ctx context.Context, term *screen, out io.Writer, r inventory, specs []model.RunSpec, o options, plan func(int, string) planner.Plan) (string, string, bool) {
 	ctx, stop := signal.NotifyContext(ctx, syscall.SIGTERM, syscall.SIGHUP)
 	defer stop()
 	defer term.restore()
@@ -31,6 +32,7 @@ func pickConfiguration(ctx context.Context, term *screen, out io.Writer, r inven
 	defer fmt.Fprint(out, "\x1b[0m\x1b[?25h\x1b[?1049l")
 	p := newPicker(r, o)
 	p.specs = specs
+	p.plan = plan
 	width, height := 0, 0
 	redraw := true
 	for ctx.Err() == nil {
@@ -65,28 +67,61 @@ func pickConfiguration(ctx context.Context, term *screen, out io.Writer, r inven
 
 type picker struct {
 	inventory
-	specs                          []model.RunSpec
-	rows                           []model.Summary
-	actions                        []string
-	cursor, offset, page, tab      int
-	filter, digits                 string
-	editing, accepted, trust, tiny bool
+	specs                     []model.RunSpec
+	rows                      []model.Summary
+	actions                   []string
+	cursor, offset, page, tab int
+	filter, digits            string
+	editing, accepted, tiny   bool
 	// ignore mirrors --ignore-unsupported. runnable hides entries that
 	// static diagnostics block under the current flags.
 	ignore, runnable bool
+	// plan returns the static plan of an entry for an action. Without it,
+	// only the configuration status decides.
+	plan func(index int, action string) planner.Plan
 }
 
 func newPicker(r inventory, o options) *picker {
 	actions := []string{o.command}
 	if o.command == "" {
-		actions = []string{"show", "plan", "run", "debug"}
+		actions = []string{"show", "run", "debug"}
 	}
-	return &picker{inventory: r, rows: r.Configurations, actions: actions, trust: o.trust, ignore: o.overrides.IgnoreUnsupported, page: 1}
+	return &picker{inventory: r, rows: r.Configurations, actions: actions, ignore: o.overrides.IgnoreUnsupported, page: 1}
 }
 
 func (p *picker) action() string { return p.actions[p.tab] }
 
+// blocker returns the first static diagnostic that blocks the action
+// beyond those of the configuration itself. show reports run's blockers.
+func (p *picker) blocker(s model.Summary, action string) *model.Diagnostic {
+	if p.plan == nil {
+		return nil
+	}
+	if action == "show" {
+		action = "run"
+	}
+	plan := p.plan(s.Index, action)
+	for _, d := range plan.Diagnostics[min(len(s.Diagnostics), len(plan.Diagnostics)):] {
+		if d.Severity == "error" {
+			return &d
+		}
+	}
+	return nil
+}
+
+// canLaunch reports whether the selected action can start the entry.
+// show counts as run, which it describes.
 func (p *picker) canLaunch(s model.Summary) bool {
+	action := p.action()
+	if action == "show" {
+		action = "run"
+	}
+	if p.plan != nil {
+		return !p.plan(s.Index, action).Blocked
+	}
+	if action == "debug" && (s.Kind == "gradle" || s.Kind == "maven") {
+		return false
+	}
 	switch s.Status {
 	case model.Supported, model.Deferred:
 		return true
@@ -94,6 +129,28 @@ func (p *picker) canLaunch(s model.Summary) bool {
 		return p.ignore && model.Ignorable(s.Diagnostics)
 	}
 	return false
+}
+
+// setTab selects an action. The runnable view depends on the action, so
+// it is rebuilt, keeping the selected entry when it is still shown.
+func (p *picker) setTab(tab int) {
+	if tab == p.tab {
+		return
+	}
+	p.tab = tab
+	if !p.runnable {
+		return
+	}
+	selected := -1
+	if len(p.rows) > 0 {
+		selected = p.rows[p.cursor].Index
+	}
+	p.filterRows()
+	for i, s := range p.rows {
+		if s.Index == selected {
+			p.cursor = i
+		}
+	}
 }
 
 // Filters only hide rows. Entries keep their numbers from the full list.
@@ -176,13 +233,13 @@ func (p *picker) handle(k string) bool {
 	case "end", "G":
 		p.cursor = len(p.rows) - 1
 	case "left":
-		p.tab = (p.tab + len(p.actions) - 1) % len(p.actions)
+		p.setTab((p.tab + len(p.actions) - 1) % len(p.actions))
 	case "right", "\t":
-		p.tab = (p.tab + 1) % len(p.actions)
-	case "s", "p", "r", "d":
+		p.setTab((p.tab + 1) % len(p.actions))
+	case "s", "r", "d":
 		for i, a := range p.actions {
 			if a[:1] == k {
-				p.tab = i
+				p.setTab(i)
 			}
 		}
 	case "\r", "\n":
@@ -278,15 +335,7 @@ func (p *picker) frame(width, height int) string {
 		}
 		tabs = append(tabs, name)
 	}
-	actions := "  " + strings.Join(tabs, "  ")
-	if p.action() == "run" || p.action() == "debug" {
-		if p.trust {
-			actions += "   --trust"
-		} else {
-			actions += "   needs --trust"
-		}
-	}
-	line(heading, actions)
+	line(heading, "  "+strings.Join(tabs, "  "))
 	prompt := "  / Filter by name"
 	if p.filter != "" || p.editing {
 		prompt = "  / " + p.filter
@@ -352,7 +401,11 @@ func (p *picker) frame(width, height int) string {
 				preview += "   ·   " + display(spec.Build.WorkingDir)
 			}
 		}
-		if len(s.Diagnostics) > 0 && p.ignore && model.Ignorable(s.Diagnostics) {
+		ignoring := len(s.Diagnostics) > 0 && p.ignore && model.Ignorable(s.Diagnostics)
+		// A blocker that remains after ignoring settings comes first.
+		if d := p.blocker(s, p.action()); d != nil && (len(s.Diagnostics) == 0 || ignoring) {
+			desc = "  " + display(d.Code+"  "+d.Message)
+		} else if ignoring {
 			var fields []string
 			for _, d := range s.Diagnostics {
 				fields = append(fields, d.Field)
@@ -364,12 +417,9 @@ func (p *picker) frame(width, height int) string {
 		} else if p.action() == "debug" && (s.Kind == "gradle" || s.Kind == "maven") {
 			desc = "  Debug requires a JVM configuration."
 		} else if p.action() == "debug" || p.action() == "run" {
-			desc = "  Review the project, then retry with --trust to launch."
-			if p.trust {
-				desc = "  Enter will execute repository code."
-			}
+			desc = "  Enter lists the commands and asks before starting them."
 		} else if roomy && s.Status == model.Deferred {
-			desc = "  Gradle will resolve the runtime after launch is authorized."
+			desc = "  Gradle resolves the runtime when you run it."
 		}
 	}
 	if roomy {
