@@ -7,6 +7,11 @@ invoke configured Gradle tasks and Maven goals. The CLI builds as one Go
 executable. Its only dependency is `golang.org/x/sys` for terminal control.
 No IDE is required.
 
+![Listing, inspecting and running Spring Petclinic configurations from the shell, the interactive picker and Neovim](doc/demo.gif)
+
+The recording uses [Spring Petclinic](https://github.com/spring-projects/spring-petclinic)
+with four run configurations added for the demo. Long waits are sped up.
+
 ## Choose a configuration
 
 With `runs` on PATH, start in the directory containing your shared configurations.
