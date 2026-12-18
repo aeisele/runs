@@ -1,6 +1,6 @@
 # Short names for the go and script commands. Nothing requires make.
 .DEFAULT_GOAL := build
-.PHONY: build install install-local uninstall-local fmt check test race terminal integration-offline integration release clean
+.PHONY: build install install-local uninstall-local fmt check test race terminal nvim integration-offline integration release clean
 
 # Where install-local puts the executable. Override with make PREFIX=/some/dir.
 PREFIX = $(HOME)/.local
@@ -38,6 +38,10 @@ race:
 # Needs Python 3 and a Unix pseudo-terminal.
 terminal: build
 	python3 scripts/test-terminal.py ./runs
+
+# Needs Neovim 0.11 or newer. With RUNS_GRADLE_TEST=1 also Gradle and JDK 21.
+nvim: build
+	nvim -l scripts/test-nvim.lua ./runs
 
 # Needs Gradle and JDK 21.
 integration-offline:

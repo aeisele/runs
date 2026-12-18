@@ -254,6 +254,16 @@ Verify in a real terminal that each stream decides for itself, that
 NO_COLOR and dumb terminals get no escape sequences, and that narrow
 terminals wrap commands between arguments.
 
+## Milestone 1Q: Neovim plugin
+
+Add the [Neovim plugin](SPEC.md#51-neovim-plugin) at the repository
+root, where plugin managers expect it. Drive a second Neovim with
+real keystrokes against the real CLI. Verify that the menu, the
+CLI's question, declining, repeating, restarting and stopping work,
+that arguments arrive unchanged and that closing the terminal or
+Neovim leaves no JVM behind. Verify that debug attaches nvim-dap
+once the JVM listens, and only then.
+
 ## Required test matrix
 
 | Scenario | Expected result |
@@ -314,7 +324,7 @@ semantics remain unsupported unless explicitly designed.
 - Maven-backed Application and Spring Boot classpath resolution.
 - DAP integration.
 - Persistent trust management.
-- Editor integrations.
+- Integrations for editors other than Neovim.
 - Export to existing task runners.
 
 ## IntelliJ milestone details

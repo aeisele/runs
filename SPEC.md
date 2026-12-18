@@ -328,6 +328,57 @@ shell source. Stop completion after `--`. Completion and help
 must work without Gradle, Maven or Java and never run project
 code.
 
+## 5.1. Neovim plugin
+
+The repository root is also a plugin for Neovim 0.11 or newer.
+It is a front end only. The CLI alone discovers, explains,
+confirms and launches. Use Neovim's own interfaces instead of
+a custom UI.
+
+- Provide one command, `:Runs`, with the subcommands `run`,
+  `debug`, `show`, `last` and `stop`. `run`, `debug` and `show`
+  take the CLI's arguments and pass them on as an array without
+  a shell. Complete them with the CLI's completion candidates.
+  Neovim commands cannot carry an empty argument.
+- Without a selector, offer the entries of `runs list --json`
+  through `vim.ui.select`, scanned with the given `--root` and
+  `--workspace`, and pass the full ID of the choice. Show
+  blocked entries as such. Leave build-tool entries out for
+  debug.
+- Start the CLI in a terminal buffer, so that the launch
+  summary and confirmation of section 5 apply unchanged. Never
+  add `--batch`, `--workspace` or `--ignore-unsupported`.
+- `last` repeats the latest run or debug command of the session
+  with the same arguments. The CLI asks again unless they
+  include `--batch`. While the launch is still running, refuse
+  without `!` and stop it first with `!`. `stop` interrupts it
+  like Ctrl-C. `show` and help leave this launch alone.
+- Respect command modifiers for the window and 'autowrite'.
+  `run`, `debug` and `last` write before scanning, because a
+  buffer can hold a configuration. `show` writes nothing.
+- Work without a setup call, define no mappings and load no
+  module before first use. `vim.g.runs` can set the executable
+  and the window, nothing that changes what is launched.
+- Never resolve the executable relative to the current
+  directory or drive. Skip relative PATH entries and reject a
+  relative configured path.
+- Provide `:help runs` and a passive `:checkhealth runs`.
+
+The CLI never starts a debugger client. The plugin may hand a
+debug launch to one the user already has: when a whole line of
+output after the confirmation reports that a JVM listens on the
+chosen port, attach nvim-dap once through its `java` adapter.
+Attach only while the CLI has a child process. It has none
+before the confirmation, so nothing typed or printed by then can
+cause an earlier attachment. Text that the launch summary quotes
+never counts. Do so for debug only. Never install or configure
+nvim-dap or an adapter, and never load it through a relative
+entry of Lua's module path. A relative 'runtimepath' entry is
+the user's own choice: Neovim itself already runs plugins from
+it. Without nvim-dap leave the JVM waiting. Without the adapter,
+if the project root cannot be determined again or if nvim-dap
+would expand `${` in its path, also say why nothing was attached.
+
 ## 6. Repository discovery
 
 Search upward from the current directory for a project
@@ -805,6 +856,8 @@ Milestone 1 is complete when:
 - JUnit class and method launches run only the selected tests,
   with verified success, failure and no-match behavior.
 - Bash and Zsh completion work without executing project code.
+- The Neovim plugin picks, confirms, repeats and stops launches
+  with real keystrokes.
 - list, show and doctor produce valid deterministic JSON.
 - Passive commands never execute repository code.
 - A Java Gradle Application launches successfully.
@@ -830,7 +883,8 @@ Milestone 1 is complete when:
 
 - VS Code launch.json and tasks.json.
 - Eclipse .launch files.
-- Built-in DAP, debugger clients and remote listeners.
+- Built-in DAP, debugger clients and remote listeners. The
+  Neovim plugin only attaches an installed nvim-dap.
 - LSP integration.
 - JUnit selectors beyond section 8.2.
 - Maven-backed Application and Spring Boot classpath resolution.

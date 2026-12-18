@@ -5,3 +5,4 @@
 /testdata/**/.kotlin/
 /testdata/**/target/
 /dist/
+/doc/tags

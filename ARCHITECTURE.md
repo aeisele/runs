@@ -451,3 +451,28 @@ Java, Gradle and Maven remain external project tools.
 
 Cross-compilation verifies buildability, not runtime
 compatibility.
+
+## 15. Neovim plugin
+
+    plugin/runs.lua        defines :Runs, loads nothing else
+    lua/runs/init.lua      menu, terminal, completion
+    lua/runs/health.lua    :checkhealth runs
+    doc/runs.txt           :help runs
+
+These directories sit at the repository root because plugin
+managers add the root of a repository to 'runtimepath'. The
+plugin can then also find an executable built in its own
+checkout.
+
+The plugin depends on `list --json`, `doctor --json`, the flags
+that take a value and the internal `__complete` command that
+the shell completion scripts use. It parses no human-readable
+output of the CLI. Everything a launch prints or asks stays in
+the terminal buffer, which gives the CLI a real terminal.
+
+For debug it watches the output for the line in which the JVM
+itself reports its JDWP port, then calls nvim-dap. Connecting to
+the port to test it would use up the connection that the JVM
+waits for. The line counts only while the CLI has a child
+process. This relies on the CLI creating none before the
+confirmation.

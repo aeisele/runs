@@ -398,6 +398,32 @@ configurations and configurations that already load a JDWP agent are
 rejected. Any local process can connect to the listener, so debug only on
 a trusted host.
 
+## Neovim
+
+This repository is also a plugin for Neovim 0.11 or newer. With lazy.nvim and
+Go, the following installs the plugin and builds the CLI it uses:
+
+```lua
+{ "aeisele/runs", build = "go build ./cmd/runs" }
+```
+
+With another plugin manager or a local checkout on `runtimepath`, put `runs` on
+PATH or run `make` in the checkout. There is no setup call.
+
+| Command | Effect |
+| --- | --- |
+| `:Runs run` | Choose a configuration with `vim.ui.select` and run it in a terminal window. |
+| `:Runs debug` | The same with a debugger port. Attaches nvim-dap if it has a `java` adapter, as with nvim-jdtls. |
+| `:Runs show` | Show the settings and what running it starts. |
+| `:Runs last` | Repeat the latest launch. `:Runs! last` stops it first if it is still running. |
+| `:Runs stop` | Interrupt the latest launch. |
+
+`run`, `debug` and `show` accept everything the CLI does, with Tab completion,
+as in `:Runs run My\ App --workspace`. The CLI asks before it starts anything,
+exactly as in a shell. The plugin defines no mappings. See
+[`:help runs`](doc/runs.txt) for suggestions and settings, and check the
+installation with `:checkhealth runs`.
+
 ## Exit codes
 
 | CLI code | Meaning |
@@ -441,6 +467,7 @@ make fmt                  # format the Go sources
 make check                # formatting, go vet and the ordinary tests
 make race                 # ordinary tests with the race detector
 make terminal             # picker and Tab completion in a real terminal
+make nvim                 # the Neovim plugin with real keystrokes
 make integration-offline  # Gradle launch with local tools only
 make integration          # every build tool, downloads dependencies
 make release              # archives and checksums in dist/
@@ -464,6 +491,12 @@ cancellation, screen restoration, `TERM=dumb`, the launch prompt and child
 stdin, including line mode for the child. It also drives Tab completion in Bash and Zsh and skips a shell that
 is not installed.
 
+The Neovim test needs Neovim 0.11 or newer. It sends keystrokes to a second
+Neovim that runs the plugin and the built CLI against a recording wrapper.
+With `RUNS_GRADLE_TEST=1` it also debugs a JVM started through Gradle and checks
+that none is left behind. A stand-in replaces nvim-dap, so no test covers its
+Java adapter. On Windows, run `nvim -l scripts/test-nvim.lua runs.exe` directly.
+
 The offline opt-in test builds the CLI, copies fresh sources into a directory with
 spaces, and uses a recording `gradlew` script that delegates to real
 `gradle --offline`. It checks output, wrapper use, the launcher override,
@@ -475,7 +508,7 @@ plugins, dependencies and wrapper distributions in the course of testing.
 It checks Kotlin, multi-project classpath order, toolchains, Spring Boot,
 JUnit class, method and inherited-method selection, a `jdb` debugger attach
 and generated Gradle 9.2.1 and Maven 3.10.2 wrappers against direct commands.
-The [CI workflow](.github/workflows/ci.yml) runs unit and integration jobs.
+The [CI workflow](.github/workflows/ci.yml) runs unit, Neovim and integration jobs.
 On Linux, the release script requires Bash, Go, tar, zip and sha256sum.
 It writes archives and verified SHA-256 checksums under `dist/` for Linux
 and macOS on amd64 and arm64, plus Windows amd64.

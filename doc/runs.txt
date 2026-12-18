@@ -1,0 +1,123 @@
+*runs.txt*                Run IntelliJ run configurations from Neovim
+
+                                      Type |gO| to see the table of contents.
+
+==============================================================================
+INTRODUCTION                                                            *runs*
+
+Runs, debugs and shows the IntelliJ run configurations of the current project.
+The plugin is a front end for the `runs` command-line tool. It offers the
+configurations with |vim.ui.select()|, so a picker plugin that replaces that
+function is used automatically, and starts the tool in a |terminal| window.
+The tool lists the commands it will start and asks before starting them, as
+it does in a shell.
+
+==============================================================================
+INSTALLATION                                                    *runs-install*
+
+Requires Neovim 0.11 or newer and the `runs` executable. The plugin is the
+root of the repository. No setup() call is needed.
+
+With lazy.nvim and Go, which builds the executable along with the plugin: >lua
+    { "aeisele/runs", build = "go build ./cmd/runs" }
+<
+With |vim.pack| of Neovim 0.12, if `runs` is on your PATH: >lua
+    vim.pack.add({ "https://github.com/aeisele/runs" })
+<
+From a local checkout, where `make` builds the executable: >lua
+    vim.opt.runtimepath:prepend("~/src/runs")
+<
+The plugin uses |runs-config| `cmd` if it is set, then an executable built in
+the plugin's own directory, then the first `runs` on PATH. Check the result
+with `:checkhealth runs`.
+
+==============================================================================
+COMMANDS                                                       *runs-commands*
+
+                                                                       *:Runs*
+:Runs                   Same as `:Runs run`.
+
+:Runs run [args]        Run a configuration. Without a selector, choose one
+                        from a menu.
+
+:Runs debug [args]      Run a configuration with a debugger port. See
+                        |runs-debug|.
+
+:Runs show [args]       Show the settings of a configuration and what running
+                        it starts. Runs no project code.
+
+:Runs[!] last           Repeat the latest `run` or `debug` of this session,
+                        with the same arguments. The tool asks again unless
+                        they include `--batch`. If it is still running, [!]
+                        stops it first.
+
+:Runs stop              Interrupt the latest `run` or `debug`, like CTRL-C in
+                        its terminal.
+
+[args] are the arguments of the command-line tool: a selector, which is a
+list number, name or full ID, flags and, after `--`, arguments for the
+application. Separate them with spaces. Escape a space or a backslash inside
+an argument with a backslash, as in `C:\\Program\ Files`. No shell is involved,
+so quotes are ordinary characters and an empty argument cannot be written.
+<Tab> completes. Examples: >vim
+    :Runs run My\ App
+    :Runs run --workspace
+    :Runs debug Server --port 6006 -- --verbose
+    :Runs run Tests --batch
+<
+`--workspace` also offers private configurations. `--batch` starts without
+asking. `:Runs run --help` explains all flags. The project is the one that
+contains the |current-directory|, unless you add `--root {dir}`.
+
+The terminal opens in a new window at the bottom. Use a modifier such as
+|:vertical| or |:tab| for another place: >vim
+    :vertical Runs run
+<
+Answer the question and type input for the application in |Terminal-mode|.
+Leave it with CTRL-\ CTRL-N. Closing the window keeps the application
+running. Deleting the buffer or leaving Neovim ends it. The next launch
+replaces the output of a finished one.
+
+If 'autowrite' or 'autowriteall' is set, `run`, `debug` and `last` write
+modified buffers first, as |:make| does.
+
+==============================================================================
+MAPPINGS                                                       *runs-mappings*
+
+The plugin defines no mappings. Suggestions: >lua
+    vim.keymap.set("n", "<leader>rr", "<cmd>Runs run<cr>")
+    vim.keymap.set("n", "<leader>rd", "<cmd>Runs debug<cr>")
+    vim.keymap.set("n", "<leader>rl", "<cmd>Runs! last<cr>")
+    vim.keymap.set("n", "<leader>rs", "<cmd>Runs stop<cr>")
+<
+==============================================================================
+CONFIGURATION                                        *runs-config* *g:runs*
+
+Set `vim.g.runs` before or after the plugin loads. Every field is optional:
+>lua
+    vim.g.runs = {
+      -- Absolute path of the executable, or its name on PATH.
+      -- See |runs-install| for the default.
+      cmd = "~/bin/runs",
+      -- Modifiers for the |:new| that opens a terminal.
+      window = "botright 15",
+    }
+<
+==============================================================================
+DEBUGGING                                                         *runs-debug*
+
+`:Runs debug` starts an Application, Spring Boot or JUnit configuration with
+a debugger port on 127.0.0.1:5005, or the port given with `--port`. The JVM
+waits for a debugger unless you add `--no-suspend`.
+
+If nvim-dap is installed and has a `java` adapter, the plugin attaches it as
+soon as the JVM listens. Set breakpoints before or after `:Runs debug`. When
+the launch ends, so does the debug session. nvim-jdtls provides the adapter:
+configure it with the java-debug bundle as its documentation describes. The
+adapter exists once the language server runs, so open a Java file first.
+
+Without nvim-dap, attach any debugger to the port. The launch summary shows a
+command for `jdb`. `:checkhealth runs` tells which case applies. Do the same
+for a project path that contains `${`, which nvim-dap would replace.
+
+ vim:tw=78:ts=8:noet:ft=help:norl:
