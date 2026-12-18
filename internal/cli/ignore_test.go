@@ -125,8 +125,8 @@ func TestRunnableFilter(t *testing.T) {
 	// Without plans, build invocations cannot be debugged. Switching the
 	// action keeps the selected entry.
 	builds := inventory{Configurations: []model.Summary{
-		{Index: 0, Name: "Tasks", Kind: "gradle", Status: model.Supported},
-		{Index: 1, Name: "App", Kind: "application", Status: model.Deferred},
+		{Index: 0, ID: "a#0", Name: "Tasks", Kind: "gradle", Status: model.Supported},
+		{Index: 1, ID: "b#0", Name: "App", Kind: "application", Status: model.Deferred},
 	}}
 	p = newPicker(builds, options{})
 	p.handle("b")
@@ -140,7 +140,7 @@ func TestRunnableFilter(t *testing.T) {
 	// With static plans, missing local prerequisites also block.
 	p = newPicker(r, options{})
 	p.specs = make([]model.RunSpec, 4)
-	p.plan = func(i int, action string) planner.Plan {
+	p.plan = func(i int, action string, ignore bool) planner.Plan {
 		if i == 2 {
 			missing := model.Error("E_TOOL_NOT_FOUND", "Gradle is not installed.", "")
 			return planner.Plan{Blocked: true, Diagnostics: []model.Diagnostic{missing}}
@@ -169,7 +169,7 @@ func TestRunnableFilter(t *testing.T) {
 	o.overrides.IgnoreUnsupported = true
 	p = newPicker(r, o)
 	p.specs = make([]model.RunSpec, 4)
-	p.plan = func(i int, action string) planner.Plan {
+	p.plan = func(i int, action string, ignore bool) planner.Plan {
 		missing := model.Error("E_TOOL_NOT_FOUND", "Gradle is not installed.", "")
 		return planner.Plan{Blocked: true, Diagnostics: []model.Diagnostic{skip, missing}}
 	}

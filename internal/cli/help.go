@@ -19,6 +19,7 @@ also hides the list.
 Use --root <directory> to choose the project. Quote names containing spaces.
 Add --workspace to include private .idea/workspace.xml configurations.
 Use ↑↓ to select, ←→ to change action, / to filter and Enter to confirm.
+In the picker, w toggles --workspace and i toggles --ignore-unsupported.
 Numbers start at 0 and may change. Prefer full IDs in scripts.
 --ignore-unsupported launches ignorable entries without their unsupported settings.
 

@@ -5,11 +5,14 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"runtime"
 	"runtime/debug"
+	"strconv"
 	"strings"
 
 	"github.com/aeisele/runs/internal/discovery"
@@ -49,6 +52,29 @@ func scan(root string, workspace bool) (inventory, []model.RunSpec) {
 	})
 	report.Diagnostics = append(report.Diagnostics, problems...)
 	return report, specs
+}
+
+// offer adds the static plans to a scan, so that the picker shows runnable
+// entries and blockers as run and debug would see them.
+func offer(r inventory, specs []model.RunSpec, overrides planner.Overrides) choices {
+	tools := planner.Inspect(r.Root)
+	plans := map[string]planner.Plan{}
+	plan := func(i int, action string, ignore bool) planner.Plan {
+		key := fmt.Sprint(i, action, ignore)
+		if p, ok := plans[key]; ok {
+			return p
+		}
+		overrides := overrides
+		overrides.IgnoreUnsupported = ignore
+		if action != "debug" {
+			overrides.Debug = nil
+		} else if overrides.Debug == nil {
+			overrides.Debug = planner.NewDebug(0, false)
+		}
+		plans[key] = planner.New(specs[i], tools, overrides)
+		return plans[key]
+	}
+	return choices{inventory: r, specs: specs, plan: plan}
 }
 
 // version reports what the go command stamped from the Git tag or commit.
@@ -113,9 +139,22 @@ func Main(ctx context.Context, args []string, stdin io.Reader, out, stderr io.Wr
 		return needSelector()
 	}
 
-	root, err := discovery.Root(".", o.root, o.workspace)
-	if err != nil {
-		return fail(1, model.Error("E_ROOT_NOT_FOUND", "No accessible project root.", "Specify --root with a project directory."))
+	locate := func(workspace bool) (string, *model.Diagnostic) {
+		root, err := discovery.Root(".", o.root, workspace)
+		if pick && errors.Is(err, discovery.ErrNoMarker) {
+			// The private file is a marker too, but must not be probed
+			// before the user asks for it. Offer an empty picker here.
+			root, err = filepath.Abs(".")
+		}
+		if err != nil {
+			d := model.Error("E_ROOT_NOT_FOUND", "No accessible project root.", "Specify --root with a project directory.")
+			return "", &d
+		}
+		return root, nil
+	}
+	root, d := locate(o.workspace)
+	if d != nil {
+		return fail(1, *d)
 	}
 	report, specs := scan(root, o.workspace)
 	if o.command == "list" || o.command == "doctor" {
@@ -132,39 +171,31 @@ func Main(ctx context.Context, args []string, stdin io.Reader, out, stderr io.Wr
 	}
 
 	if pick {
-		diagnostics(stderr, report.Diagnostics)
-		if len(specs) == 0 {
-			return fail(3, model.Error("E_CONFIG_NOT_FOUND", report.emptyMessage(), emptyHint))
-		}
 		term := openScreen(stdin.(*os.File), stderr.(*os.File))
 		if term == nil {
+			diagnostics(stderr, report.Diagnostics)
 			return needSelector()
 		}
-		// Show runnable entries and blockers as run and debug would see them.
-		tools := planner.Inspect(root)
-		plans := map[string]planner.Plan{}
-		plan := func(i int, action string) planner.Plan {
-			key := fmt.Sprint(i, action)
-			if p, ok := plans[key]; ok {
-				return p
+		p := pickConfiguration(ctx, term, stderr, offer(report, specs, o.overrides), o, func(workspace bool) (choices, *model.Diagnostic) {
+			root, d := locate(workspace)
+			if d != nil {
+				return choices{}, d
 			}
-			overrides := o.overrides
-			overrides.Debug = nil
-			if action == "debug" {
-				overrides.Debug = o.overrides.Debug
-				if overrides.Debug == nil {
-					overrides.Debug = planner.NewDebug(0, false)
-				}
+			r, specs := scan(root, workspace)
+			return offer(r, specs, o.overrides), nil
+		})
+		// The picker hides the normal screen and can replace the scan.
+		report, specs, root = p.inventory, p.specs, p.Root
+		diagnostics(stderr, report.Diagnostics)
+		if !p.accepted {
+			if len(specs) == 0 {
+				return fail(3, model.Error("E_CONFIG_NOT_FOUND", report.emptyMessage(), emptyHint))
 			}
-			plans[key] = planner.New(specs[i], tools, overrides)
-			return plans[key]
-		}
-		command, selector, ok := pickConfiguration(ctx, term, stderr, report, specs, o, plan)
-		if !ok {
 			return 0
 		}
-		o.command, o.target = command, selector
-		if command == "debug" && o.overrides.Debug == nil {
+		o.command, o.target = p.action(), strconv.Itoa(p.rows[p.cursor].Index)
+		o.workspace, o.overrides.IgnoreUnsupported = p.workspace, p.ignore
+		if o.command == "debug" && o.overrides.Debug == nil {
 			o.overrides.Debug = planner.NewDebug(0, false)
 		}
 	}

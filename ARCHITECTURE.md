@@ -154,7 +154,9 @@ lookup, completion and menu share discovery order. Resolve
 numeric selectors against the complete slice before applying
 the existing ID and name rules. A menu filters a view of that
 slice and selects from the original scan. No persistent index
-or second discovery pass is needed.
+is needed. Only the picker's workspace toggle repeats root
+detection and discovery. It replaces the scan, its static plans
+and the root together, and the launch uses the replacement.
 
 Keep terminal detection, presentation and completion in the CLI.
 Completion scripts request plain candidates from the executable

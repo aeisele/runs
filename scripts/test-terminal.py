@@ -1,5 +1,6 @@
 """Exercise the CLI and real Tab completion in disposable Unix terminals."""
 
+import ctypes
 import errno
 import fcntl
 import os
@@ -40,6 +41,23 @@ def raw(data):
             time.sleep(0.001)
         os.write(fd, data)
     return send
+
+
+def watch(path):
+    """Return a function that tells whether the file was opened since the
+    last call. Only Linux reports this, elsewhere it returns None."""
+    if sys.platform != "linux":
+        return lambda: None
+    libc = ctypes.CDLL(None, use_errno=True)
+    fd = libc.inotify_init1(os.O_NONBLOCK | os.O_CLOEXEC)
+    assert fd >= 0 and libc.inotify_add_watch(fd, os.fsencode(path), 0x20) >= 0  # IN_OPEN
+
+    def opened():
+        try:
+            return bool(os.read(fd, 8192))
+        except BlockingIOError:
+            return False
+    return opened
 
 
 def session(directory, command, steps, expected_status=0, term="dumb", iflag=0):
@@ -164,12 +182,95 @@ def test(root):
     ], expected_status=1, term="xterm")
     session(root, ["runs", "show"], [
         ("", "Enter show"),
-        ("b", "runnable only"),
-        ("b", "b Runnable only"),
+        ("b", "[x] b Runnable only"),
+        ("b", "[ ] b Runnable only"),
         (lambda fd: resize(fd, 6, 30), "Enlarge terminal"),
         (lambda fd: resize(fd, 24, 80), "Enter show"),
         ("\x1b[F\r", "[2] Bingo"),
     ], term="xterm")
+    # w includes private entries, which takes a new scan and shifts the
+    # numbers. i ignores unsupported settings. Both apply to the launch.
+    private = root / ".idea" / "workspace.xml"
+    private.parent.mkdir()
+    private.write_text(
+        '<project version="4"><component name="RunManager">'
+        '<configuration name="Secret" type="Application">'
+        '<option name="MAIN_CLASS_NAME" value="demo.Main"/>'
+        '<option name="SHORTEN_COMMAND_LINE" value="ARGS_FILE"/><method v="2"/>'
+        '</configuration></component></project>'
+    )
+    session(root, ["runs", "run"], [
+        ("", "[ ] w Private"),
+        ("w", "›    1  My App"),
+        ("", "[x] w Private"),
+        ("\x1b[A", "›    0  Secret"),
+        ("", "SHORTEN_COMMAND_LINE"),
+        ("i", "Ignoring SHORTEN_COMMAND_LINE"),
+        ("", "[x] i Ignore unsupported"),
+        ("\r", "Run [0] Secret"),
+        ("", "private, saved"),
+        ("", "Ignoring E_UNSUPPORTED_FIELD"),
+        ("", "Run? [Y/n] "),
+        (raw(b"n"), "Cancelled"),
+    ], expected_status=1, term="xterm")
+    # Nothing opens the private file before w.
+    opened = watch(private)
+
+    def expect_opened(expected):
+        def check(fd):
+            assert opened() in [expected, None], f"private file opened: {not expected}"
+        return check
+
+    session(root, ["runs"], [
+        ("", "›    0  My App"),
+        ("\x1b[Bbbi", "[x] i Ignore unsupported"),
+        (expect_opened(False), ""),
+        ("w", "Secret"),
+        (expect_opened(True), ""),
+        ("q", "\x1b[?25h\x1b[?1049l"),
+    ], term="xterm")
+    # Without the second toggle the same entry stays blocked.
+    session(root, ["runs", "run", "--workspace"], [
+        ("", "›    0  Secret"),
+        ("\r", "E_UNSUPPORTED_FIELD"),
+    ], expected_status=4, term="xterm")
+    # The private file also marks a root, as with the flag.
+    nested = root / "nested"
+    (nested / ".idea").mkdir(parents=True)
+    shutil.copy(private, nested / ".idea" / "workspace.xml")
+    session(nested, ["runs", "show"], [
+        ("", "›    0  My App"),
+        ("w", "1/1"),
+        ("", "›    0  Secret"),
+        ("w", "3/3"),
+        ("", "›    0  My App"),
+        ("w", "›    0  Secret"),
+        ("\r", "[0] Secret"),
+        ("", "workspace.xml#0"),
+    ], term="xterm")
+    shutil.rmtree(nested)
+    # A project with only private configurations has no root marker until
+    # w asks for them, also from a directory below it.
+    lonely = root.parent / "lonely"
+    (lonely / ".idea").mkdir(parents=True)
+    (lonely / "sub").mkdir()
+    shutil.copy(private, lonely / ".idea" / "workspace.xml")
+    for directory in [lonely, lonely / "sub"]:
+        session(directory, ["runs", "show"], [
+            ("", "No shared configurations. Press w"),
+            ("\r", "No shared configurations. Press w"),
+            ("w", "›    0  Secret"),
+            ("w", "No shared configurations. Press w"),
+            ("w", "›    0  Secret"),
+            ("\r", "[0] Secret"),
+        ], term="xterm")
+    session(lonely, ["runs"], [
+        ("", "No shared configurations. Press w"),
+        ("q", "\x1b[?25h\x1b[?1049l"),
+        ("", "E_CONFIG_NOT_FOUND"),
+    ], expected_status=3, term="xterm")
+    shutil.rmtree(lonely)
+    shutil.rmtree(private.parent)
     for cancel in ["\x03", "\x1b", "q"]:
         session(root, ["runs", "run"], [
             ("", "Enter run"),
@@ -237,6 +338,51 @@ def test(root):
         ("", "canonical"),
         ("", "child=sentinel"),
     ], term="xterm")
+
+    # A launch uses the root, number and configuration shown after w. Each
+    # wrapper records its own location, directory and arguments.
+    def build(name, task):
+        return (
+            f'<configuration name="{name}" type="GradleRunConfiguration">'
+            '<ExternalSystemSettings><option name="externalProjectPath" value="$PROJECT_DIR$"/>'
+            f'<option name="taskNames"><list><option value="{task}"/></list></option>'
+            '</ExternalSystemSettings></configuration>'
+        )
+
+    nested.mkdir()
+    for directory in [root, nested]:
+        (directory / ".idea").mkdir()
+        (directory / ".idea" / "workspace.xml").write_text(
+            '<project version="4"><component name="RunManager">'
+            + build("Private", "private") + "</component></project>"
+        )
+        recorder = directory / "gradlew"
+        recorder.write_text('#!/bin/sh\nprintf "%s|%s|%s" "$0" "$(pwd -P)" "$*" > "$(dirname "$0")/record"\n')
+        recorder.chmod(0o755)
+
+    def recorded(directory, task):
+        real = directory.resolve()
+        script, cwd, args = (directory / "record").read_text().split("|")
+        assert (Path(script).resolve(), cwd, args) == (real / "gradlew", str(real), task), (script, cwd, args)
+        (directory / "record").unlink()
+
+    session(root, ["runs", "run"], [
+        ("", "›    0  Input"),
+        ("w", "›    1  Input"),
+        ("\r", "Run [1] Input"),
+        ("", "Run? [Y/n] "),
+        (raw(b"y"), "yes"),
+    ], term="xterm")
+    recorded(root, "record")
+    session(nested, ["runs", "run"], [
+        ("", "›    0  Input"),
+        ("w", "›    0  Private"),
+        ("\r", "Run [0] Private"),
+        ("", "Run? [Y/n] "),
+        (raw(b"y"), "yes"),
+    ], term="xterm")
+    recorded(nested, "private")
+    assert not (root / "record").exists()
     print("Terminal selection and stdin handoff passed")
 
 

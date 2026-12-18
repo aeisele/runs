@@ -6,12 +6,14 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/aeisele/runs/internal/discovery"
 	"github.com/aeisele/runs/internal/model"
 	"github.com/aeisele/runs/internal/planner"
 )
@@ -22,17 +24,28 @@ type screen struct {
 	restore func()
 }
 
+// choices is what the picker offers under one --workspace setting.
+type choices struct {
+	inventory
+	specs []model.RunSpec
+	// plan returns the static plan of an entry for an action. Without it,
+	// only the configuration status decides.
+	plan func(index int, action string, ignore bool) planner.Plan
+}
+
 // pickConfiguration draws on out, an already opened terminal screen, and
-// restores the terminal before returning. It returns false on cancellation.
-func pickConfiguration(ctx context.Context, term *screen, out io.Writer, r inventory, specs []model.RunSpec, o options, plan func(int, string) planner.Plan) (string, string, bool) {
+// restores the terminal before returning. The returned picker holds the
+// toggled settings and is accepted unless the user cancelled. load scans
+// again with or without private configurations.
+func pickConfiguration(ctx context.Context, term *screen, out io.Writer, c choices, o options, load func(workspace bool) (choices, *model.Diagnostic)) *picker {
 	ctx, stop := signal.NotifyContext(ctx, syscall.SIGTERM, syscall.SIGHUP)
 	defer stop()
 	defer term.restore()
 	fmt.Fprint(out, "\x1b[?1049h\x1b[?25l")
 	defer fmt.Fprint(out, "\x1b[0m\x1b[?25h\x1b[?1049l")
-	p := newPicker(r, o)
-	p.specs = specs
-	p.plan = plan
+	p := newPicker(c.inventory, o)
+	p.choices, p.load = c, load
+	p.notice = p.scanNotice()
 	width, height := 0, 0
 	redraw := true
 	for ctx.Err() == nil {
@@ -55,19 +68,17 @@ func pickConfiguration(ctx context.Context, term *screen, out io.Writer, r inven
 			continue
 		}
 		if p.handle(key) {
-			if p.accepted && ctx.Err() == nil {
-				return p.action(), strconv.Itoa(p.rows[p.cursor].Index), true
-			}
-			break
+			p.accepted = p.accepted && ctx.Err() == nil
+			return p
 		}
 		redraw = true
 	}
-	return "", "", false
+	return p
 }
 
 type picker struct {
-	inventory
-	specs                     []model.RunSpec
+	choices
+	load                      func(workspace bool) (choices, *model.Diagnostic)
 	rows                      []model.Summary
 	actions                   []string
 	cursor, offset, page, tab int
@@ -76,9 +87,9 @@ type picker struct {
 	// ignore mirrors --ignore-unsupported. runnable hides entries that
 	// static diagnostics block under the current flags.
 	ignore, runnable bool
-	// plan returns the static plan of an entry for an action. Without it,
-	// only the configuration status decides.
-	plan func(index int, action string) planner.Plan
+	// notice is shown until the next key. Small terminals have no free
+	// line and show it in place of the key hints.
+	notice string
 }
 
 func newPicker(r inventory, o options) *picker {
@@ -86,10 +97,14 @@ func newPicker(r inventory, o options) *picker {
 	if o.command == "" {
 		actions = []string{"show", "run", "debug"}
 	}
-	return &picker{inventory: r, rows: r.Configurations, actions: actions, ignore: o.overrides.IgnoreUnsupported, page: 1}
+	return &picker{choices: choices{inventory: r}, rows: r.Configurations, actions: actions, ignore: o.overrides.IgnoreUnsupported, page: 1}
 }
 
 func (p *picker) action() string { return p.actions[p.tab] }
+
+// canIgnore reports whether unsupported settings can be ignored here. Like
+// --ignore-unsupported, this does not apply to runs show.
+func (p *picker) canIgnore() bool { return len(p.actions) > 1 || p.action() != "show" }
 
 // blocker returns the first static diagnostic that blocks the action
 // beyond those of the configuration itself. show reports run's blockers.
@@ -100,7 +115,7 @@ func (p *picker) blocker(s model.Summary, action string) *model.Diagnostic {
 	if action == "show" {
 		action = "run"
 	}
-	plan := p.plan(s.Index, action)
+	plan := p.plan(s.Index, action, p.ignore)
 	for _, d := range plan.Diagnostics[min(len(s.Diagnostics), len(plan.Diagnostics)):] {
 		if d.Severity == "error" {
 			return &d
@@ -117,7 +132,7 @@ func (p *picker) canLaunch(s model.Summary) bool {
 		action = "run"
 	}
 	if p.plan != nil {
-		return !p.plan(s.Index, action).Blocked
+		return !p.plan(s.Index, action, p.ignore).Blocked
 	}
 	if action == "debug" && (s.Kind == "gradle" || s.Kind == "maven") {
 		return false
@@ -131,26 +146,57 @@ func (p *picker) canLaunch(s model.Summary) bool {
 	return false
 }
 
-// setTab selects an action. The runnable view depends on the action, so
-// it is rebuilt, keeping the selected entry when it is still shown.
+// setTab selects an action. The runnable view depends on the action.
 func (p *picker) setTab(tab int) {
 	if tab == p.tab {
 		return
 	}
 	p.tab = tab
-	if !p.runnable {
+	if p.runnable {
+		p.refresh()
+	}
+}
+
+// toggleWorkspace rescans as if --workspace had been added or removed.
+// The private file is first read here, and entries can change numbers.
+// If there is no accessible root, the setting and the list stay as they are.
+func (p *picker) toggleWorkspace() {
+	c, d := p.load(!p.workspace)
+	if d != nil {
+		p.notice = d.Code + "  " + d.Message
 		return
 	}
-	selected := -1
+	p.choices = c
+	p.refresh()
+	p.notice = p.scanNotice()
+}
+
+// scanNotice explains missing private configurations and an empty list.
+// Main prints all diagnostics of the scan after the picker closes.
+func (p *picker) scanNotice() string {
+	i := slices.IndexFunc(p.Diagnostics, func(d model.Diagnostic) bool { return d.Source == discovery.Workspace })
+	if i < 0 && len(p.Configurations) == 0 && len(p.Diagnostics) > 0 {
+		i = 0
+	}
+	if i >= 0 {
+		d := p.Diagnostics[i]
+		return d.Code + "  " + d.Message + "  " + d.Source
+	}
+	if p.workspace && !slices.ContainsFunc(p.Configurations, func(s model.Summary) bool { return s.Workspace != "" }) {
+		return "No private configurations in " + discovery.Workspace + "."
+	}
+	return ""
+}
+
+// refresh rebuilds the rows and keeps the selected entry when it is still
+// shown. The ID identifies it, because a rescan can change its number.
+func (p *picker) refresh() {
+	selected := ""
 	if len(p.rows) > 0 {
-		selected = p.rows[p.cursor].Index
+		selected = p.rows[p.cursor].ID
 	}
 	p.filterRows()
-	for i, s := range p.rows {
-		if s.Index == selected {
-			p.cursor = i
-		}
-	}
+	p.cursor = max(0, slices.IndexFunc(p.rows, func(s model.Summary) bool { return s.ID == selected }))
 }
 
 // Filters only hide rows. Entries keep their numbers from the full list.
@@ -172,6 +218,7 @@ func backspace(s string) string {
 
 // A true result leaves the picker. Selection is always an explicit Enter.
 func (p *picker) handle(k string) bool {
+	p.notice = ""
 	if k == "\x03" || k == "\x04" {
 		return true
 	}
@@ -220,6 +267,16 @@ func (p *picker) handle(k string) bool {
 	case "b":
 		p.runnable = !p.runnable
 		p.filterRows()
+	case "w":
+		p.toggleWorkspace()
+	case "i":
+		if !p.canIgnore() {
+			return false
+		}
+		p.ignore = !p.ignore
+		if p.runnable {
+			p.refresh()
+		}
 	case "up", "k":
 		p.cursor--
 	case "down", "j":
@@ -290,6 +347,29 @@ func fit(s string, width int) string {
 	return b.String() + strings.Repeat(" ", max(0, width))
 }
 
+// toggles shows the keys and states of the settings that can be switched.
+// Narrow terminals get shorter labels, where * marks an active setting.
+func (p *picker) toggles(width int) string {
+	long, short := "", ""
+	add := func(on bool, key, name, brief string) {
+		box, mark := "[ ]", " "
+		if on {
+			box, mark = "[x]", "*"
+		}
+		long += "  " + box + " " + key + " " + name
+		short += " " + mark + key + " " + brief
+	}
+	add(p.runnable, "b", "Runnable only", "Runnable")
+	add(p.workspace, "w", "Private", "Private")
+	if p.canIgnore() {
+		add(p.ignore, "i", "Ignore unsupported", "Ignore")
+	}
+	if utf8.RuneCountInString(long) > width {
+		return short
+	}
+	return long
+}
+
 func (p *picker) frame(width, height int) string {
 	width = min(width-1, 160)
 	height = min(height, 60)
@@ -353,8 +433,12 @@ func (p *picker) frame(width, height int) string {
 		}
 	}
 	line(accent, prompt)
+	notice := ""
+	if p.notice != "" {
+		notice = "  " + display(p.notice)
+	}
 	if roomy {
-		line("", "")
+		line(heading, notice)
 	}
 	columns := func(prefix, name, kind, status string) string {
 		if width < 54 {
@@ -366,7 +450,12 @@ func (p *picker) frame(width, height int) string {
 	for i := p.offset; i < p.offset+p.page; i++ {
 		if i >= len(p.rows) {
 			msg := ""
-			if i == 0 && p.runnable && p.filter == "" {
+			if i == 0 && len(p.Configurations) == 0 {
+				msg = "  No shared configurations. Press w to include private ones."
+				if p.workspace {
+					msg = "  No shared or private configurations. Press w to leave out private ones."
+				}
+			} else if i == 0 && p.runnable && p.filter == "" {
 				msg = "  Nothing is runnable. Press b to show all entries."
 			} else if i == 0 {
 				msg = "  No matches. Esc clears the filter, b shows all entries."
@@ -432,16 +521,16 @@ func (p *picker) frame(width, height int) string {
 		line(accent, "  Type to filter   Enter done")
 		line(muted, "  Esc clear   Ctrl-U erase")
 	} else {
-		hint := "  ↑↓ Move   Enter " + p.action()
+		hint := "  ↑↓ Move  Enter " + p.action()
 		if len(p.actions) > 1 {
-			hint += "   ←→ Action"
+			hint += "  ←→ Action"
+		}
+		hint += "  / Filter  q Quit  0-9 Jump  PgUp/PgDn Scroll"
+		if notice != "" && !roomy {
+			hint = notice
 		}
 		line(accent, hint)
-		toggle := "b Runnable only"
-		if p.runnable {
-			toggle = "b Show all"
-		}
-		line(muted, "  / Filter   "+toggle+"   0-9 Jump   q Quit   PgUp/PgDn Scroll")
+		line(muted, p.toggles(width))
 	}
 	if height < 60 {
 		b.WriteString("\x1b[J")

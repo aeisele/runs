@@ -32,7 +32,12 @@ At a terminal, type `runs` to browse. ↑ and ↓ move, Home, End and the page
 keys jump, ← → and Tab switch between Show, Run and Debug, and Enter
 confirms. Type `/` to filter by name, `b` to show only entries the
 selected action can start, digits to jump to a number, and Esc, `q` or
-Ctrl-C to back out. Filtering keeps the original numbers. `runs show`,
+Ctrl-C to back out. Filtering keeps the original numbers. Two keys switch
+flags for this session, starting from the command line: `w` includes
+[private configurations](#private-configurations) as `--workspace` does, and
+`i` [ignores unsupported settings](#ignoring-unsupported-settings) as
+`--ignore-unsupported` does. `runs show` has no `i`. The picker also opens
+without any shared configuration, so `w` can look for private ones. `runs show`,
 `runs run` and `runs debug` open the same picker for one action. Choosing
 Run or Debug leads to the same summary and question as a selector on the
 command line. There is no picker for explicit selectors, JSON, `--batch`,
@@ -126,11 +131,13 @@ and `cli=argument` using Spring's Environment. `Record` writes
 - `--root` wins. Otherwise the nearest directory at or above the current
   directory with any marker wins. Markers are `.run/`,
   `.idea/runConfigurations/`, `settings.gradle[.kts]`, `build.gradle[.kts]`,
-  `pom.xml` and `.git`, plus `.idea/workspace.xml` with `--workspace`. For a
+  `pom.xml` and `.git`, plus `.idea/workspace.xml` with `--workspace` or
+  after `w` in the picker. For a
   nested build, point `--root` at the Gradle root containing the shared files.
 - Discovery visits only immediate `.idea/runConfigurations/*.xml` and
   `.run/*.run.xml` files in path order, then XML order. It reads the private
-  `.idea/workspace.xml` only with `--workspace`. Reads are confined with
+  `.idea/workspace.xml` only with `--workspace` or after `w` in the picker.
+  Reads are confined with
   Go's `os.Root`. Symlinked configuration directories and XML files are
   rejected. Limits per file are 1 MiB, 10,000 elements and 32 nesting levels.
 - IDs use `intellij:<relative/slash/path>#<zero-based-index>`. Full IDs take
@@ -256,7 +263,7 @@ settings that can be dropped while the rest still describes a complete
 launch. Examples are an unknown option, element or attribute, an extra
 before-launch step, a JUnit fork or repeat setting, a build tool's VM
 options or an inherited workspace template. Add `--ignore-unsupported` to
-`run` or `debug`, or start the picker with it, to launch such an entry
+`run` or `debug`, or press `i` in the picker, to launch such an entry
 without those settings. The launch summary lists every dropped setting
 before anything runs, and `--quiet` does not hide them. Each dropped
 before-launch task is listed on its own line, such as
@@ -347,14 +354,15 @@ A failed or empty selection is never retried more broadly.
 ## Private configurations
 
 Configurations that were never shared live in `.idea/workspace.xml`. Add
-`--workspace` to any command to include them. Without the flag the file is
-never read, and it is never written. Only configurations of the
+`--workspace` to any command to include them, or press `w` in the picker.
+Without either the file is never read, and it is never written. Only configurations of the
 `RunManager` component are decoded. Editor state, recent-run lists and
 templates are skipped. Entries are labelled private (saved or temporary) and
 get IDs such as `intellij:.idea/workspace.xml#3`, where the suffix also counts
 template slots. They sort between `.idea/runConfigurations` and `.run`, so
 `--workspace` can shift list numbers. Repeat it on every command that uses
-a list number. A private entry without its own before-launch list
+a list number, also one you saw in the picker after pressing `w`. The file
+also marks a project root, so either choice can select a nearer root. A private entry without its own before-launch list
 is blocked when the workspace holds a template of the same type, because it
 could inherit the template's tasks.
 
@@ -426,7 +434,7 @@ the Git tag or commit, with `+dirty` for uncommitted changes. It prints
 `(devel)` when Go supplies no version, as in a source copy without Git metadata.
 
 The terminal test uses Python 3 and a Unix pseudo-terminal. It sends real
-keystrokes to the picker, resizes the terminal and checks filtering,
+keystrokes to the picker, resizes the terminal and checks filtering, toggles,
 cancellation, screen restoration, `TERM=dumb`, the launch prompt and child
 stdin, including line mode for the child. It also drives Tab completion in Bash and Zsh and skips a shell that
 is not installed.

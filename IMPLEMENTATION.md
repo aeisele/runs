@@ -237,6 +237,15 @@ plan, this milestone takes precedence.
    child still receives stdin, redirected streams without --batch
    start nothing and --batch --quiet prints only child output.
 
+## Milestone 1O: Picker toggles
+
+Toggle `--workspace` and `--ignore-unsupported` with keys in the
+picker and show the state of each toggle, also on narrow
+terminals. Verify with real keystrokes that the private file is
+read only after the toggle, that a changed root and shifted
+numbers reach the launch, and that its summary lists the dropped
+settings.
+
 ## Required test matrix
 
 | Scenario | Expected result |

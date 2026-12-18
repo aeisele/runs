@@ -2,6 +2,7 @@
 package discovery
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -52,6 +53,9 @@ func markers(dir string, workspace bool) bool {
 	return HasGradle(dir)
 }
 
+// ErrNoMarker means that the search for a root worked but found no marker.
+var ErrNoMarker = errors.New("no project root marker")
+
 // Root selects the nearest ancestor with any marker, unless explicitly set.
 func Root(start, override string, workspace bool) (string, error) {
 	if override != "" {
@@ -74,7 +78,7 @@ func Root(start, override string, workspace bool) (string, error) {
 		}
 		parent := filepath.Dir(dir)
 		if parent == dir {
-			return "", fs.ErrNotExist
+			return "", ErrNoMarker
 		}
 		dir = parent
 	}

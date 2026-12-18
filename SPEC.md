@@ -176,11 +176,24 @@ lists. Left, Right and Tab change action in the bare picker.
 Enter confirms, / edits a live name filter, Escape backs out
 and Ctrl-C cancels. Allow number jumps. A key toggles a view of
 runnable entries only, those not blocked by static diagnostics
-for the selected action under the current flags. Display shortcuts, the selected source
-and blockers. Handle resizing. Dumb terminals and unavailable
+for the selected action under the current flags. Two more keys
+toggle `--workspace` and `--ignore-unsupported`. Each starts as
+given on the command line, has the same effect as the flag and
+applies to the picker and the launch chosen in it. Never persist
+it. Toggling `--workspace` detects the root and scans again, so
+numbers and the root can change. Keep the selected entry when it
+is still listed, and report an unreadable or empty workspace.
+`runs show` has no toggle for `--ignore-unsupported`, which it
+does not accept. Display shortcuts, the state of each toggle, the
+selected source and blockers. Handle resizing. Dumb terminals and unavailable
 console modes cannot draw the picker. Treat them like
 redirected streams and require an explicit selector. Leaving
 the picker without a choice exits 0.
+
+Open the picker even if there are no shared configurations or no
+root marker, because only the user can ask for private ones.
+Explain the empty list. Leaving it while the list is empty
+reports that no configuration was found and exits 3.
 
 Keep prompts on stderr and preserve child stdin and stdout.
 Restore terminal modes, screen and cursor on exit, including
@@ -269,7 +282,8 @@ selectors other than class and method, and JVM options that
 replace the launch remain blocking. List each dropped setting
 in the launch summary. Report a setting that is dropped only
 during resolution, such as compile-only dependencies, as a
-warning when it is found. Never apply the flag implicitly.
+warning when it is found. Never apply the flag implicitly. Its
+toggle in the picker is an explicit choice for one launch.
 Show ignorable entries as such in list, show and the picker.
 
 ### doctor
@@ -299,7 +313,8 @@ root containing one or more recognized markers:
 
 - .run/
 - .idea/runConfigurations/
-- .idea/workspace.xml (only with --workspace)
+- .idea/workspace.xml (only with --workspace or its picker
+  toggle)
 - settings.gradle
 - settings.gradle.kts
 - build.gradle
@@ -337,9 +352,10 @@ Implement the Application vertical slice first.
 
 ### Private IntelliJ configurations
 
-Only `--workspace` includes the project's `.idea/workspace.xml`
-alongside the shared files, including in menus and completion.
-Without that flag do not probe or read this file. Never write it.
+Only `--workspace` or its toggle in the picker includes the
+project's `.idea/workspace.xml` alongside the shared files,
+including in menus and completion. Without that choice do not
+probe or read this file. Never write it.
 Apply the XML size and symlink limits to private input. Only
 read direct configurations of the project's RunManager component.
 Ignore unrelated components and recent-history references.
