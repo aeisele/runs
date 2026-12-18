@@ -595,6 +595,15 @@ block JVM launches with either provided-scope setting. They can already be on
 the runtime classpath, and removing them safely requires more information
 about the IDE's dependency scopes.
 
+## Legal
+
+This is a private hobby project. It is in no way or form affiliated with
+or endorsed by JetBrains, The Eclipse Foundation, Microsoft or any other
+tool vendor.
+
+AI was used to produce this code. It can contain fatal errors.
+Be cautious and don't use it with critical or production-level projects.
+
 ## License
 
 [MIT](LICENSE)
