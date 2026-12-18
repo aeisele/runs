@@ -9,12 +9,15 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"runtime"
 	"runtime/debug"
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
+	"time"
 
 	"github.com/aeisele/runs/internal/discovery"
 	"github.com/aeisele/runs/internal/gradle"
@@ -274,6 +277,20 @@ func Main(ctx context.Context, args []string, stdin io.Reader, out, stderr io.Wr
 		fmt.Fprintln(stderr, "Cancelled. Nothing was started.")
 		return 1
 	}
+	// SIGTERM would end runs alone and leave the child behind. Stop the
+	// child as on an interrupt. Windows ends console processes itself and
+	// Go reports a closing console as SIGTERM: handling it would kill a
+	// JVM that is already shutting down.
+	if runtime.GOOS != "windows" {
+		var stop context.CancelFunc
+		ctx, stop = signal.NotifyContext(ctx, syscall.SIGTERM)
+		defer stop()
+	}
+	failNow := fail
+	fail = func(code int, ds ...model.Diagnostic) int {
+		untilSignal(ctx, func() { failNow(code, ds...) })
+		return code
+	}
 	if plan.Invocation != nil {
 		code, d := process.Run(ctx, *plan.Invocation, stdin, out, stderr)
 		if d != nil {
@@ -288,9 +305,11 @@ func Main(ctx context.Context, args []string, stdin io.Reader, out, stderr io.Wr
 		}
 		return fail(5, *d)
 	}
-	for _, field := range rt.Ignored {
-		fmt.Fprintf(notes, "%s  Compile-only dependencies stay off the runtime classpath.\n", notes.style(yellow, "Ignoring ["+display(field)+"]"))
-	}
+	untilSignal(ctx, func() {
+		for _, field := range rt.Ignored {
+			fmt.Fprintf(notes, "%s  Compile-only dependencies stay off the runtime classpath.\n", notes.style(yellow, "Ignoring ["+display(field)+"]"))
+		}
+	})
 	var code int
 	if plan.JUnit != nil {
 		code, d = process.LaunchJUnit(ctx, rt, *plan.App, *plan.JUnit, stdin, out, stderr)
@@ -301,6 +320,26 @@ func Main(ctx context.Context, args []string, stdin io.Reader, out, stderr io.Wr
 		return fail(code, *d)
 	}
 	return code
+}
+
+// untilSignal waits for write, but only one more second once ctx is done.
+// Signals no longer end runs by themselves at that point, so a reader that
+// stopped reading must not keep it from exiting.
+func untilSignal(ctx context.Context, write func()) {
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		write()
+	}()
+	select {
+	case <-done:
+		return
+	case <-ctx.Done():
+	}
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+	}
 }
 
 func (r inventory) emptyMessage() string {

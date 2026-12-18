@@ -327,7 +327,9 @@ Resolve executable paths explicitly.
 Inherit standard streams for foreground applications.
 
 Implement cancellation and signal handling with
-platform-specific code where necessary.
+platform-specific code where necessary. On Unix, stop the
+child on SIGTERM as on an interrupt. Do not handle the
+closing of a Windows console, which ends the child too.
 
 Document process-tree termination limitations.
 

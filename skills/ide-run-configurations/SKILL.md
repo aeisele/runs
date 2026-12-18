@@ -43,9 +43,10 @@ in the background and watch their output for readiness. The launch summary,
 diagnostics and Gradle's preparation output go to stderr. The application keeps
 its own stdout and stderr.
 
-Stop a launch by interrupting the `runs` process, as with `kill -INT <pid>`.
-A plain `kill` ends only `runs` and can leave the application running and its
-port taken. Check that it is gone before starting it again.
+On Linux and macOS, stop a launch with a plain `kill` of the `runs` process. It
+gives the application three seconds to exit. `kill -9`, or ending the process
+on Windows, can leave the application running and its port taken. Check that it
+is gone before starting it again.
 
 ## Debugging
 

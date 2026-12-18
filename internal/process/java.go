@@ -65,7 +65,9 @@ func Run(ctx context.Context, invocation planner.Invocation, stdin io.Reader, st
 	cmd.Env = environment(parent, invocation.Env, runtime.GOOS == "windows")
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = stdin, stdout, stderr
 	err := cmd.Run()
-	if err == nil {
+	// A child can still exit 0 after an interrupt. Run then returns the
+	// cancellation as an error, but the exit status passes through.
+	if err == nil || ctx.Err() != nil && cmd.ProcessState != nil && cmd.ProcessState.Success() {
 		return 0, nil
 	}
 	var exit *exec.ExitError
@@ -76,7 +78,7 @@ func Run(ctx context.Context, invocation planner.Invocation, stdin io.Reader, st
 	if errors.Is(err, syscall.E2BIG) {
 		d = model.Error("E_COMMAND_TOO_LONG", "The command or environment exceeds the OS limit.", "Shorten the classpath or arguments.")
 	}
-	if exit != nil {
+	if exit != nil || ctx.Err() != nil {
 		d = model.Error("E_INTERRUPTED", "The process terminated without an exit code.", "Check for a process signal.")
 	}
 	return 1, &d
