@@ -560,3 +560,7 @@ Nonempty Gradle [WAR provided dependencies](https://docs.gradle.org/current/user
 block JVM launches with either provided-scope setting. They can already be on
 the runtime classpath, and removing them safely requires more information
 about the IDE's dependency scopes.
+
+## License
+
+[MIT](LICENSE)
