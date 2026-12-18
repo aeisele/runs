@@ -55,7 +55,8 @@ Do not silently resolve contradictory requirements.
 5. Document supported and unsupported behavior.
 6. For a major implementation step, run the adversarial
    review below and resolve its findings.
-7. Report deviations from the specification.
+7. Commit the reviewed step as described under Git workflow.
+8. Report deviations from the specification.
 
 Use gofmt, go test ./... and go vet ./....
 
@@ -126,6 +127,26 @@ the checks, then rerun the review once if any blocking
 finding was fixed. Do not loop on disagreements: report
 them. The final report lists each finding with what was
 done about it, or the reason it was rejected.
+
+## Git workflow
+
+Work directly on master for now. Do not create feature
+branches or worktree branches unless the user asks.
+
+After each review round, commit as soon as no open issues
+remain. Do not wait for a separate request, and do not
+start the next step on top of uncommitted reviewed work.
+
+A finding is open until it is fixed or rejected with a
+reason. If a fix requires another review run, the round
+ends with that run. Formatting, tests and static analysis
+must pass on the state that is committed.
+
+Do not commit a major step while a finding is open or
+while the review is missing or failed. Report it instead.
+
+Commit only the files that belong to the step. This rule
+covers commits only: push when the user asks for it.
 
 ## Scope discipline
 
