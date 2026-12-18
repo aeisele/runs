@@ -76,6 +76,12 @@ local function keys(text)
   vim.rpcrequest(child, "nvim_input", text)
 end
 
+-- End the launch from its terminal. Neovim can close the channel of :qall!
+-- before it answers a request, so do not wait for an answer.
+local function leave(how)
+  vim.rpcnotify(child, "nvim_input", "<C-\\><C-n>:" .. how .. "<CR>")
+end
+
 local function text()
   return lua("return table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), '\\n')")
 end
@@ -327,7 +333,10 @@ test("ignores what the terminal echoes before the question", function()
       local line = "Listening for transport dt_socket at address: 5005\r"
       vim.api.nvim_chan_send(vim.bo.channel, line .. "Debug? [Y/n] yes\r" .. line .. "y")
     ]], main)
-    shows("Debug? [Y/n] ")
+    -- The echo holds the question too. The real one follows the summary.
+    wait("the question", function()
+      return text():find("port=5005%s+Debug%? %[Y/n%]") ~= nil
+    end)
     if not windows then
       shows("\nListening for transport dt_socket at address: 5005\n")
     end
@@ -353,15 +362,24 @@ end)
 -- Feed the watcher directly, because a pty decides itself how to split output.
 local function feed(expected, output, size, how)
   local count = lua([[
-    local expected, output, size, how = ...
+    local expected, output, size, how, idle = ...
     _G.sessions = {}
-    local start = vim.fn.jobstart
+    local start, system, scans = vim.fn.jobstart, vim.system, 0
+    vim.system = function(...)
+      scans = scans + 1
+      return system(...)
+    end
     vim.fn.jobstart = function(_, opts)
-      local cmd = { vim.v.progpath, "--clean", "--headless", "--embed" }
-      local job = start(how == "idle" and cmd or vim.list_extend(vim.deepcopy(cmd), {
+      -- Windows gives a console program without a terminal a child of its own,
+      -- conhost.exe. The idle one must have none, like the CLI in its terminal.
+      local job = how == "idle" and start(idle, { pty = true }) or start({
+        vim.v.progpath, "--clean", "--headless", "--embed",
         "--cmd", "call jobstart([v:progpath, '--clean', '--headless', '--embed'])",
-      }))
-      if how ~= "idle" then
+      })
+      if how == "idle" then
+        assert(vim.fn.jobwait({ job }, 100)[1] == -1, "the idle job ended")
+        assert(#vim.api.nvim_get_proc_children(vim.fn.jobpid(job)) == 0, "the idle job has a child")
+      else
         assert(vim.wait(5000, function()
           return #vim.api.nvim_get_proc_children(vim.fn.jobpid(job)) > 0
         end, 10))
@@ -378,9 +396,12 @@ local function feed(expected, output, size, how)
     vim.cmd.Runs({ args = { "debug", "x" } })
     vim.fn.jobstart = start
     vim.wait(expected > 0 and 5000 or 300, function() return #_G.sessions > 0 end, 10)
+    vim.system = system
     vim.cmd("silent! only!")
+    -- Attaching starts with a scan, which can outlast the wait for a session.
+    assert(how ~= "idle" or scans == 0, "tried to attach to the idle job")
     return #_G.sessions
-  ]], expected, output, size, how or "launched")
+  ]], expected, output, size, how or "launched", windows and { "ping", "-n", "60", "127.0.0.1" } or { "sleep", "60" })
   if count ~= expected then
     error(("expected %d sessions, got %d in pieces of %d from %q"):format(expected, count, size, output), 2)
   end
@@ -453,7 +474,9 @@ test("never loads nvim-dap from the repository", function()
   write(planted, "_G.planted = true\nreturn { adapters = { java = {} }, run = function() end }\n")
   local home = vim.fs.joinpath(project, "~/dap.lua")
   write(home, table.concat(vim.fn.readfile(planted), "\n"))
-  lua("package.path = '~/?.lua;' .. package.path")
+  -- The default path spells the current directory differently on Windows.
+  lua("package.path = './?.lua;~/?.lua;' .. package.path")
+  local path = lua("return package.path")
   pretend(listening(5005))
   lua("vim.cmd.checkhealth('runs')")
   shows("nvim-dap is not installed")
@@ -462,7 +485,7 @@ test("never loads nvim-dap from the repository", function()
   vim.wait(300) -- Attaching takes a moment, so give it the chance.
   stop()
   eq(vim.NIL, lua("return _G.planted"))
-  eq(true, lua("return package.path:find('./?.lua', 1, true) ~= nil"))
+  eq(path, lua("return package.path"))
   os.remove(planted)
   os.remove(home)
 end)
@@ -554,7 +577,7 @@ if not windows then -- The batch wrapper cannot tell its process ID.
         pid = vim.fn.filereadable(path) == 1 and tonumber(vim.fn.readfile(path)[1])
         return pid and vim.uv.kill(pid, 0) == 0
       end)
-      keys("<C-\\><C-n>:" .. how .. "<CR>")
+      leave(how)
       eq(true, (vim.wait(5000, function()
         return vim.uv.kill(pid, 0) ~= 0
       end, 20)))
@@ -596,7 +619,7 @@ public class Wait {
         return pid ~= nil
       end, 180000)
       eq(0, vim.uv.kill(pid, 0))
-      keys("<C-\\><C-n>:" .. how .. "<CR>")
+      leave(how)
       eq(true, (vim.wait(5000, function()
         return vim.uv.kill(pid, 0) ~= 0
       end, 20)))
@@ -659,7 +682,10 @@ test("honors 'autowrite'", function()
   finished()
   keys(":set autowrite | Runs last<CR>")
   wait("the file", function()
-    return vim.deep_equal({ "new" }, vim.fn.readfile(path))
+    -- Where 'backupskip' does not match, as on macOS, Neovim renames the old
+    -- file before it writes the new one. In between there is none.
+    local ok, lines = pcall(vim.fn.readfile, path)
+    return ok and vim.deep_equal({ "new" }, lines)
   end)
 end)
 

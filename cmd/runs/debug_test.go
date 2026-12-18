@@ -25,6 +25,43 @@ func debugPort(t *testing.T) string {
 	return strconv.Itoa(l.Addr().(*net.TCPAddr).Port)
 }
 
+// resume attaches jdb to a suspended JVM, lets it continue and returns the
+// transcript. jdb runs a command as soon as it reads one, and answers "Nothing
+// suspended" until it has handled the start event of the JVM. Its prompt names
+// the suspended thread after that, as in "main[1] ".
+func resume(ctx context.Context, port string) (string, error) {
+	// jdb translates its messages. Name the socket connector, because
+	// jdb -attach uses shared memory on Windows.
+	cmd := exec.CommandContext(ctx, "jdb", "-J-Duser.language=en", "-connect", "com.sun.jdi.SocketAttach:hostname=127.0.0.1,port="+port)
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		return "", err
+	}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return "", err
+	}
+	cmd.Stderr = cmd.Stdout
+	if err := cmd.Start(); err != nil {
+		return "", err
+	}
+	var transcript strings.Builder
+	chunk := make([]byte, 4096)
+	for {
+		n, err := stdout.Read(chunk)
+		transcript.Write(chunk[:n])
+		_, started, ok := strings.Cut(transcript.String(), "VM Started")
+		if err != nil || ok && strings.Contains(started, "[1] ") {
+			break
+		}
+	}
+	// Either can fail if jdb is gone. Its transcript and status say why.
+	io.WriteString(stdin, "cont\nexit\n")
+	stdin.Close()
+	io.Copy(&transcript, stdout)
+	return transcript.String(), cmd.Wait()
+}
+
 func TestDebug(t *testing.T) {
 	f := integration(t, "gradle-java")
 	port := debugPort(t)
@@ -48,12 +85,9 @@ func TestDebug(t *testing.T) {
 		cmd.Wait()
 		t.Fatalf("Expected JVM suspension, received %q: %v %s", line, err, log.String())
 	}
-	// Name the socket connector: jdb -attach uses shared memory on Windows.
 	// jdb exits 0 even when it cannot attach, so check its transcript.
-	debugger := exec.CommandContext(ctx, "jdb", "-connect", "com.sun.jdi.SocketAttach:hostname=127.0.0.1,port="+port)
-	debugger.Stdin = strings.NewReader("cont\nexit\n")
-	transcript, err := debugger.CombinedOutput()
-	if err != nil || !strings.Contains(string(transcript), "VM Started") {
+	transcript, err := resume(ctx, port)
+	if err != nil || !strings.Contains(transcript, "VM Started") || strings.Contains(transcript, "Nothing suspended") {
 		cancel()
 		t.Fatalf("jdb did not attach: %v %s", err, transcript)
 	}
