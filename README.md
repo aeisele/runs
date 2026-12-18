@@ -1,20 +1,52 @@
 # runs
 
-Run an IntelliJ run configuration from the terminal. `runs` launches Java,
-Kotlin and Spring Boot applications and JUnit tests through the project's
-Gradle runtime classpath, optionally under a local debugger. It can also
-invoke configured Gradle tasks and Maven goals. The CLI builds as one Go
-executable. Its only dependency is `golang.org/x/sys` for terminal control.
-No IDE is required.
+Run your IntelliJ run configurations from the terminal, without the IDE.
+`runs` reads the configurations that a project shares in `.run/` or
+`.idea/runConfigurations/`, lists the commands it will start and starts them
+when you confirm. It launches applications and JUnit tests on the project's
+Gradle runtime classpath, optionally with a debugger port. A
+[Neovim plugin](#neovim) is included.
 
 ![Listing, inspecting and running Spring Petclinic configurations from the shell, the interactive picker and Neovim](doc/demo.gif)
 
 The recording uses [Spring Petclinic](https://github.com/spring-projects/spring-petclinic)
 with four run configurations added for the demo. Long waits are sped up.
 
+## What works
+
+This is an early proof of concept for JVM projects built with Gradle.
+
+| Configuration | Support |
+| --- | --- |
+| IntelliJ Application | Run and debug in Gradle projects. |
+| IntelliJ Spring Boot | Run and debug in Gradle projects. With compile-only dependencies such as Lombok, add [`--ignore-unsupported`](#spring-boot). |
+| IntelliJ JUnit | Run and debug one test class or method in Gradle projects. |
+| IntelliJ Gradle and Maven | Run the configured tasks or goals. No debugging. |
+| IntelliJ Kotlin | Listed, but cannot run. Use an Application configuration with the [generated main class](#supported-intellij-subset). |
+| Other IntelliJ types, such as Compound | Listed, but cannot run. |
+| Eclipse `.launch` and VS Code `launch.json` | Not read. Both are [planned](IMPLEMENTATION.md#milestone-2-vs-code-interoperability). |
+
+Application, Spring Boot and JUnit configurations do not run in Maven projects
+yet. CI covers Linux, macOS on Intel and Windows, all on amd64. It does not
+cover arm64, which includes Apple silicon.
+
+## Install
+
+With Go 1.24 or newer:
+
+```sh
+go install github.com/aeisele/runs/cmd/runs@latest
+```
+
+This installs one executable into `GOBIN`, or `$(go env GOPATH)/bin` if that is
+not set. Put the directory on PATH. There are no prebuilt binaries yet. To
+build from a checkout, see [Try it](#try-it). The only Go dependency is
+`golang.org/x/sys` for terminal control. Launches also need the project's
+Gradle or Maven wrapper, or the build tool on PATH, and a JDK.
+
 ## Choose a configuration
 
-With `runs` on PATH, start in the directory containing your shared configurations.
+Start in the directory containing your shared configurations.
 
 ```sh
 runs list
@@ -172,8 +204,7 @@ and `cli=argument` using Spring's Environment. `Record` writes
   errors. `show --json` adds a `launch` object with `blocked`, the `steps` and
   launch `diagnostics` such as a missing build tool. It exits 0 even when the
   launch is blocked. `list`, `doctor` and `show` include `index` alongside
-  `id`. `run` rejects `--json` so the application owns stdout. The former
-  `plan` command and its document were folded into `show`.
+  `id`. `run` rejects `--json` so the application owns stdout.
 
 ## Run and debug
 
@@ -272,9 +303,11 @@ turns off configuration caching and configuration on demand.
 
 The adapter accepts a `ProjectRunConfigurationManager` component or a single
 `configuration` element. An `Application` supplies `MAIN_CLASS_NAME` and
-optionally a `module`. Kotlin requires the actual generated JVM class, including
-any `@file:JvmName` override. Unknown execution settings, attributes and
-extensions block launch unless you [ignore them](#ignoring-unsupported-settings).
+optionally a `module`. For Kotlin, name the generated JVM class, such as
+`demo.GreetingKt` for `Greeting.kt`, or the name set with `@file:JvmName`.
+IntelliJ's own Kotlin type, `JetRunConfigurationType`, is unsupported. Unknown
+execution settings, attributes and extensions block launch unless you
+[ignore them](#ignoring-unsupported-settings).
 Recognized IDE metadata includes coverage pattern filters and the editor's
 environment variables control.
 
@@ -365,13 +398,14 @@ A failed or empty selection is never retried more broadly.
 - For `MavenRunConfiguration`, use `workingDirPath`, Maven properties,
   `cmdOptions`, optional POM and project selectors, profile activations
   and the ordered `goals` list. IDE JRE selections, nonempty custom VM
-  options and workspace dependency resolution block launch.
+  options and workspace dependency resolution block launch unless
+  [ignored](#ignoring-unsupported-settings).
 - The nearest wrapper between the configured directory and selected root
   wins for nested builds. A build command must specify its own targets.
-  Enabled before-launch tasks, `--java-home`, `--module` and trailing CLI
-  arguments are rejected. The launch summary and `show` include the executable,
-  argument array, directory and environment policy. `show --json` has them in
-  an `invoke_gradle` or `invoke_maven` step.
+  Enabled before-launch tasks block launch unless ignored. `--java-home`,
+  `--module` and trailing CLI arguments are rejected. The launch summary and
+  `show` include the executable, argument array, directory and environment
+  policy. `show --json` has them in an `invoke_gradle` or `invoke_maven` step.
 
 ## Private configurations
 
@@ -439,8 +473,6 @@ installation with `:checkhealth runs`.
 | 3 | Missing or ambiguous configuration |
 | 4 | Unsupported or invalid configuration |
 | 5 | Tool or resolution failure |
-
-Code 6, which earlier builds returned without `--trust`, is no longer used.
 
 Once Java or a configured build tool starts, its normal exit status passes
 through, including values that overlap CLI codes. On Unix an interrupt
@@ -518,12 +550,11 @@ On Linux, the release script requires Bash, Go, tar, zip and sha256sum.
 It writes archives and verified SHA-256 checksums under `dist/` for Linux
 and macOS on amd64 and arm64, plus Windows amd64.
 
-This proof of concept targets conventional non-modular Gradle JVM main
-source sets. JPMS, composite builds, custom IntelliJ classpaths, other source
-sets, compound configurations, other plugin types and Maven-backed JVM
-classpath resolution remain outside this subset. CI runs the unit and
-integration suites on Linux, macOS (Intel) and Windows, all on amd64. The
-arm64 archives are cross-compiled only.
+JVM launches target conventional, non-modular Gradle projects. Applications
+use the `main` source set and JUnit uses `test`. JPMS, composite builds, custom
+IntelliJ classpaths, other source sets, compound configurations, other plugin
+types and Maven-backed JVM classpath resolution are unsupported. The arm64
+archives are cross-compiled only.
 
 Nonempty Gradle [WAR provided dependencies](https://docs.gradle.org/current/userguide/war_plugin.html)
 block JVM launches with either provided-scope setting. They can already be on

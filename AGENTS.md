@@ -17,7 +17,6 @@ The project is called runs.
 - ARCHITECTURE.md: technical design.
 - IMPLEMENTATION.md: implementation milestones.
 - RESEARCH.md: rationale and reference material.
-- HANDOFF.md: immediate implementation assignment.
 
 SPEC.md takes precedence over architectural suggestions.
 Do not silently resolve contradictory requirements.
@@ -68,10 +67,10 @@ Do not claim platform support solely from cross-compilation.
 An independent reviewer must check every major implementation
 step before it is reported as done or committed.
 
-A major implementation step is a milestone or HANDOFF
-assignment, a new command or feature, or any change to
-discovery, parsing, normalization, planning, resolution,
-execution, confirmation, debugging or JSON output.
+A major implementation step is a milestone, a new command
+or feature, or any change to discovery, parsing,
+normalization, planning, resolution, execution,
+confirmation, debugging or JSON output.
 Documentation-only changes, typo fixes and purely
 mechanical refactors are exempt.
 

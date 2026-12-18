@@ -6,3 +6,5 @@
 /testdata/**/target/
 /dist/
 /doc/tags
+.DS_Store
+._*
