@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"strings"
 
-	"runs/internal/discovery"
+	"github.com/aeisele/runs/internal/discovery"
 )
 
 //go:embed completion.bash

@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"runs/internal/gradle"
-	"runs/internal/model"
-	"runs/internal/planner"
+	"github.com/aeisele/runs/internal/gradle"
+	"github.com/aeisele/runs/internal/model"
+	"github.com/aeisele/runs/internal/planner"
 )
 
 func TestLongClasspath(t *testing.T) {

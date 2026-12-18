@@ -10,7 +10,7 @@ import (
 	"unicode"
 	"unicode/utf16"
 
-	"runs/internal/model"
+	"github.com/aeisele/runs/internal/model"
 )
 
 func New(ctx context.Context, exe string, args []string, dir string) (*exec.Cmd, *model.Diagnostic) {

@@ -12,10 +12,10 @@ import (
 	"strings"
 	"syscall"
 
-	"runs/internal/command"
-	"runs/internal/gradle"
-	"runs/internal/model"
-	"runs/internal/planner"
+	"github.com/aeisele/runs/internal/command"
+	"github.com/aeisele/runs/internal/gradle"
+	"github.com/aeisele/runs/internal/model"
+	"github.com/aeisele/runs/internal/planner"
 )
 
 func environment(parent []string, overrides model.Environment, windows bool) []string {

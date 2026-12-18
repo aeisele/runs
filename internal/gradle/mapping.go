@@ -5,7 +5,7 @@ import (
 	"slices"
 	"strings"
 
-	"runs/internal/model"
+	"github.com/aeisele/runs/internal/model"
 )
 
 type project struct {

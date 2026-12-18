@@ -9,14 +9,15 @@ import (
 	"io"
 	"os"
 	"runtime"
+	"runtime/debug"
 	"strings"
 
-	"runs/internal/discovery"
-	"runs/internal/gradle"
-	"runs/internal/intellij"
-	"runs/internal/model"
-	"runs/internal/planner"
-	"runs/internal/process"
+	"github.com/aeisele/runs/internal/discovery"
+	"github.com/aeisele/runs/internal/gradle"
+	"github.com/aeisele/runs/internal/intellij"
+	"github.com/aeisele/runs/internal/model"
+	"github.com/aeisele/runs/internal/planner"
+	"github.com/aeisele/runs/internal/process"
 )
 
 type inventory struct {
@@ -50,6 +51,14 @@ func scan(root string, workspace bool) (inventory, []model.RunSpec) {
 	return report, specs
 }
 
+// version reports what the go command stamped from the Git tag or commit.
+func version() string {
+	if info, ok := debug.ReadBuildInfo(); ok && info.Main.Version != "" {
+		return info.Main.Version
+	}
+	return "(devel)"
+}
+
 func Main(ctx context.Context, args []string, stdin io.Reader, out, stderr io.Writer) int {
 	if len(args) > 0 && args[0] == "__complete" {
 		complete(out, args[1:])
@@ -78,7 +87,7 @@ func Main(ctx context.Context, args []string, stdin io.Reader, out, stderr io.Wr
 	if o.help || o.command == "--version" {
 		text := commandHelp(o.command)
 		if o.command == "--version" {
-			text = "runs 0.1.0-dev\n"
+			text = "runs " + version() + "\n"
 		}
 		if o.json {
 			return emit(map[string]any{"schemaVersion": 1, "text": text}, 0)

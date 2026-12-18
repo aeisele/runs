@@ -13,9 +13,9 @@ import (
 	"syscall"
 	"unicode"
 
-	"runs/internal/command"
-	"runs/internal/model"
-	"runs/internal/planner"
+	"github.com/aeisele/runs/internal/command"
+	"github.com/aeisele/runs/internal/model"
+	"github.com/aeisele/runs/internal/planner"
 )
 
 // launchSummary describes every process a launch starts. run and debug print

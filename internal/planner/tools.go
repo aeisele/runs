@@ -6,8 +6,8 @@ import (
 	"path/filepath"
 	"runtime"
 
-	"runs/internal/discovery"
-	"runs/internal/model"
+	"github.com/aeisele/runs/internal/discovery"
+	"github.com/aeisele/runs/internal/model"
 )
 
 type Tool struct {

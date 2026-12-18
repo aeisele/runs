@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"runs/internal/gradle"
-	"runs/internal/model"
+	"github.com/aeisele/runs/internal/gradle"
+	"github.com/aeisele/runs/internal/model"
 )
 
 func TestEnvironment(t *testing.T) {

@@ -9,7 +9,7 @@ import (
 	"syscall"
 	"unicode/utf16"
 
-	"runs/internal/model"
+	"github.com/aeisele/runs/internal/model"
 )
 
 func interpreter() (string, bool) {

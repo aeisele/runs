@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"runs/internal/command"
+	"github.com/aeisele/runs/internal/command"
 )
 
 // These test projects resolve pinned plugins and artifacts. Integration runs

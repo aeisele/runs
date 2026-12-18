@@ -9,8 +9,8 @@ import (
 	"slices"
 	"strings"
 
-	"runs/internal/command"
-	"runs/internal/model"
+	"github.com/aeisele/runs/internal/command"
+	"github.com/aeisele/runs/internal/model"
 )
 
 type Overrides struct {

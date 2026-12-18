@@ -9,9 +9,9 @@ import (
 	"path/filepath"
 	"runtime"
 
-	"runs/internal/gradle"
-	"runs/internal/model"
-	"runs/internal/planner"
+	"github.com/aeisele/runs/internal/gradle"
+	"github.com/aeisele/runs/internal/model"
+	"github.com/aeisele/runs/internal/planner"
 )
 
 //go:embed RunsJUnit.java

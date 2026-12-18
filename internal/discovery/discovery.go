@@ -11,7 +11,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"runs/internal/model"
+	"github.com/aeisele/runs/internal/model"
 )
 
 const Workspace = ".idea/workspace.xml"

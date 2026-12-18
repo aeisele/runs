@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"runs/internal/model"
-	"runs/internal/planner"
+	"github.com/aeisele/runs/internal/model"
+	"github.com/aeisele/runs/internal/planner"
 )
 
 func TestIgnoreUnsupported(t *testing.T) {

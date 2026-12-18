@@ -4,7 +4,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"runs/internal/model"
+	"github.com/aeisele/runs/internal/model"
 )
 
 // Gradle and Maven serialize nested option objects. Inspect every layer,

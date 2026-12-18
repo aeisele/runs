@@ -60,10 +60,11 @@ It honors `--root`, stops after `--` and uses passive discovery only.
 
 Use Go 1.24 or newer. The included Java demo needs Gradle on PATH and a local
 JDK 21 visible to Gradle. It uses only the built-in Java plugin and local
-resources. From this checkout, run the following in a POSIX shell.
+resources. From this checkout, run the following in a POSIX shell. Without
+make, build with `go build -o runs ./cmd/runs`.
 
 ```sh
-go build -o runs ./cmd/runs
+make
 (
   cd testdata/gradle-java
   ../../runs list
@@ -407,15 +408,22 @@ There is no argument-file fallback.
 ## Verification and limits
 
 ```sh
-go test ./...
-go vet ./...
-go test -race ./...
-go build -o runs ./cmd/runs
-python3 scripts/test-terminal.py ./runs
-RUNS_GRADLE_TEST=1 go test -count=1 -v ./cmd/runs
-RUNS_GRADLE_TEST=1 RUNS_INTEGRATION=1 go test -timeout 15m -count=1 -v ./cmd/runs
-scripts/build-release
+make                      # build ./runs
+make install              # go install into GOBIN or GOPATH/bin
+make fmt                  # format the Go sources
+make check                # formatting, go vet and the ordinary tests
+make race                 # ordinary tests with the race detector
+make terminal             # picker and Tab completion in a real terminal
+make integration-offline  # Gradle launch with local tools only
+make integration          # every build tool, downloads dependencies
+make release              # archives and checksums in dist/
 ```
+
+The [Makefile](Makefile) only names plain `go` and script commands, so make is
+optional. On Windows, run `go build ./cmd/runs`, `go vet ./...` and
+`go test ./...` directly. `runs --version` prints the version Go derives from
+the Git tag or commit, with `+dirty` for uncommitted changes. It prints
+`(devel)` when Go supplies no version, as in a source copy without Git metadata.
 
 The terminal test uses Python 3 and a Unix pseudo-terminal. It sends real
 keystrokes to the picker, resizes the terminal and checks filtering,

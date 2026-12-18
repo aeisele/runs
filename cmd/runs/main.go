@@ -5,7 +5,7 @@ import (
 	"os"
 	"os/signal"
 
-	"runs/internal/cli"
+	"github.com/aeisele/runs/internal/cli"
 )
 
 func main() {

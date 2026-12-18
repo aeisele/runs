@@ -3,7 +3,7 @@ package intellij
 import (
 	"strings"
 
-	"runs/internal/model"
+	"github.com/aeisele/runs/internal/model"
 )
 
 func (a *adapter) junitOption(n *node) bool {

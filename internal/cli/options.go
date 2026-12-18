@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"strings"
 
-	"runs/internal/planner"
+	"github.com/aeisele/runs/internal/planner"
 )
 
 type options struct {

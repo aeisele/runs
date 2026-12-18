@@ -7,7 +7,7 @@ import (
 	"text/tabwriter"
 	"unicode"
 
-	"runs/internal/model"
+	"github.com/aeisele/runs/internal/model"
 )
 
 const emptyHint = "Check .run/*.run.xml and .idea/runConfigurations/*.xml or select a project with --root. Use --workspace for private configurations."

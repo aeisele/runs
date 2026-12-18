@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"runs/internal/model"
+	"github.com/aeisele/runs/internal/model"
 )
 
 func decodeBoot(t *testing.T, settings string) model.RunSpec {

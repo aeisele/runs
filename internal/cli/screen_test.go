@@ -2,7 +2,7 @@ package cli
 
 import (
 	"fmt"
-	"runs/internal/model"
+	"github.com/aeisele/runs/internal/model"
 	"strings"
 	"testing"
 )

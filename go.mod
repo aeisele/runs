@@ -1,4 +1,4 @@
-module runs
+module github.com/aeisele/runs
 
 go 1.24
 

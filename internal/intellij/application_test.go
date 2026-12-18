@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"runs/internal/model"
+	"github.com/aeisele/runs/internal/model"
 )
 
 func TestTokenize(t *testing.T) {

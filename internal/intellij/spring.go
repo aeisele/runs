@@ -4,7 +4,7 @@ import (
 	"regexp"
 	"strings"
 
-	"runs/internal/model"
+	"github.com/aeisele/runs/internal/model"
 )
 
 type springOptions struct {

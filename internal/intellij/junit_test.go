@@ -1,7 +1,7 @@
 package intellij
 
 import (
-	"runs/internal/model"
+	"github.com/aeisele/runs/internal/model"
 	"strings"
 	"testing"
 )

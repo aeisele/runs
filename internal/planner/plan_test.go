@@ -6,7 +6,7 @@ import (
 	"runtime"
 	"testing"
 
-	"runs/internal/model"
+	"github.com/aeisele/runs/internal/model"
 )
 
 func TestWrapperPrecedence(t *testing.T) {

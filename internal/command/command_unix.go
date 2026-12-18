@@ -7,7 +7,7 @@ import (
 	"os"
 	"os/exec"
 
-	"runs/internal/model"
+	"github.com/aeisele/runs/internal/model"
 )
 
 // Interpreter returns the program that starts exe ahead of it. Unix runs

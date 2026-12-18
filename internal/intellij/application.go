@@ -10,8 +10,8 @@ import (
 	"slices"
 	"strings"
 
-	"runs/internal/discovery"
-	"runs/internal/model"
+	"github.com/aeisele/runs/internal/discovery"
+	"github.com/aeisele/runs/internal/model"
 )
 
 func Decode(root, home, path string, data []byte) ([]model.RunSpec, *model.Diagnostic) {

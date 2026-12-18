@@ -10,9 +10,9 @@ import (
 	"path/filepath"
 	"strings"
 
-	"runs/internal/command"
-	"runs/internal/model"
-	"runs/internal/planner"
+	"github.com/aeisele/runs/internal/command"
+	"github.com/aeisele/runs/internal/model"
+	"github.com/aeisele/runs/internal/planner"
 )
 
 //go:embed probe.gradle
