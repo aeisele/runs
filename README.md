@@ -5,7 +5,8 @@ Run your IntelliJ run configurations from the terminal, without the IDE.
 `.idea/runConfigurations/`, lists the commands it will start and starts them
 when you confirm. It launches applications and JUnit tests on the project's
 Gradle runtime classpath, optionally with a debugger port. A
-[Neovim plugin](#neovim) is included.
+[Neovim plugin](#neovim) and a [skill for coding agents](#coding-agents) are
+included.
 
 ![Listing, inspecting and running Spring Petclinic configurations from the shell, the interactive picker and Neovim](doc/demo.gif)
 
@@ -55,7 +56,7 @@ runs run 0
 ```
 
 `runs run 0` lists the commands it will start and asks `Run? [Y/n]` before
-starting them. Scripts and coding agents use `runs run 0 --batch`. See
+starting them. Scripts and [coding agents](#coding-agents) add `--batch`. See
 [Run and debug](#run-and-debug).
 
 The first entry is **0**. Numbers follow the file and XML order of the
@@ -462,6 +463,38 @@ as in `:Runs run My\ App --workspace`. The CLI asks before it starts anything,
 exactly as in a shell. The plugin defines no mappings. See
 [`:help runs`](doc/runs.txt) for suggestions and settings, and check the
 installation with `:checkhealth runs`.
+
+## Coding agents
+
+An agent that does not know `runs` tends to rebuild a launch command from the
+XML. The skill in
+[`skills/ide-run-configurations`](skills/ide-run-configurations/SKILL.md)
+tells it to list, inspect and start the existing configuration instead, and
+how to handle servers, debugging and blocked entries. It needs `runs` on PATH.
+
+To install it, copy the folder from a checkout of this repository into the
+skills directory of your agent:
+
+| Agent | For all your projects | For one project, shared through Git |
+| --- | --- | --- |
+| Claude Code | `~/.claude/skills/` | `.claude/skills/` |
+| Codex | `~/.agents/skills/` | `.agents/skills/` |
+
+```sh
+mkdir -p ~/.claude/skills
+cp -r skills/ide-run-configurations ~/.claude/skills/
+```
+
+For other agents, or in addition to the skill, add a line to the `AGENTS.md`
+or `CLAUDE.md` of your project:
+
+```markdown
+Start this project's applications with its IntelliJ run configurations: find them with `runs list --json`, inspect one with `runs show '<id>' --json`, then start it with `runs run '<id>' --batch`.
+```
+
+`list` and `show` never run project code. `run --batch` does, without asking,
+so the agent's own permission prompt is the only confirmation left. Allow
+`runs run` and `runs debug` there only for projects you trust.
 
 ## Exit codes
 
