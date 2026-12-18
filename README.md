@@ -418,6 +418,8 @@ There is no argument-file fallback.
 ```sh
 make                      # build ./runs
 make install              # go install into GOBIN or GOPATH/bin
+make install-local        # build and copy to ~/.local/bin
+make uninstall-local      # remove that copy
 make fmt                  # format the Go sources
 make check                # formatting, go vet and the ordinary tests
 make race                 # ordinary tests with the race detector
@@ -427,8 +429,14 @@ make integration          # every build tool, downloads dependencies
 make release              # archives and checksums in dist/
 ```
 
-The [Makefile](Makefile) only names plain `go` and script commands, so make is
-optional. On Windows, run `go build ./cmd/runs`, `go vet ./...` and
+`make install-local` works on Linux and macOS without root. It tells you if the
+directory is not on PATH and leaves your shell startup files alone. Use
+`PREFIX` to install into another `bin` directory, as in
+`make install-local PREFIX="$HOME/tools"`, and pass the same value to
+`make uninstall-local`.
+
+The [Makefile](Makefile) only names plain `go`, file and script commands, so
+make is optional. On Windows, run `go build ./cmd/runs`, `go vet ./...` and
 `go test ./...` directly. `runs --version` prints the version Go derives from
 the Git tag or commit, with `+dirty` for uncommitted changes. It prints
 `(devel)` when Go supplies no version, as in a source copy without Git metadata.
