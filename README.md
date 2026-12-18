@@ -19,7 +19,7 @@ This is an early proof of concept for JVM projects built with Gradle.
 | Configuration | Support |
 | --- | --- |
 | IntelliJ Application | Run and debug in Gradle projects. |
-| IntelliJ Spring Boot | Run and debug in Gradle projects. With compile-only dependencies such as Lombok, add [`--ignore-unsupported`](#spring-boot). |
+| IntelliJ Spring Boot | Run and debug in Gradle projects. Compile-only dependencies such as Lombok [block the launch](#spring-boot) unless you turn off `INCLUDE_PROVIDED_SCOPE` or add `--ignore-unsupported`. |
 | IntelliJ JUnit | Run and debug one test class or method in Gradle projects. |
 | IntelliJ Gradle and Maven | Run the configured tasks or goals. No debugging. |
 | IntelliJ Kotlin | Listed, but cannot run. Use an Application configuration with the [generated main class](#supported-intellij-subset). |
@@ -39,7 +39,7 @@ go install github.com/aeisele/runs/cmd/runs@latest
 ```
 
 This installs one executable into `GOBIN`, or `$(go env GOPATH)/bin` if that is
-not set. Put the directory on PATH. There are no prebuilt binaries yet. To
+not set. Put the directory on PATH. There are no published releases yet. To
 build from a checkout, see [Try it](#try-it). The only Go dependency is
 `golang.org/x/sys` for terminal control. Launches also need the project's
 Gradle or Maven wrapper, or the build tool on PATH, and a JDK.
