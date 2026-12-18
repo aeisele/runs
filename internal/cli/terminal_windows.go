@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"unsafe"
 
@@ -15,6 +16,51 @@ func terminal(stream any) bool {
 	}
 	var mode uint32
 	return windows.GetConsoleMode(windows.Handle(f.Fd()), &mode) == nil
+}
+
+// terminalSize returns columns and rows, or 0 if they are unknown.
+func terminalSize(f *os.File) (int, int) {
+	var info windows.ConsoleScreenBufferInfo
+	if windows.GetConsoleScreenBufferInfo(windows.Handle(f.Fd()), &info) != nil {
+		return 0, 0
+	}
+	w := info.Window
+	return int(w.Right-w.Left) + 1, int(w.Bottom-w.Top) + 1
+}
+
+// styledOutput returns a writer for text with SGR sequences. It reports
+// false for a console without virtual terminal support.
+func styledOutput(f *os.File) (io.Writer, bool) {
+	s := styledConsole{f}
+	if _, err := s.Write(nil); err != nil {
+		return f, false
+	}
+	return s, true
+}
+
+// styledConsole turns on virtual terminal processing only while it writes.
+// The console mode is shared with other programs, and a child process must
+// find it unchanged, so a mode that cannot be restored is a write error.
+type styledConsole struct{ f *os.File }
+
+func (s styledConsole) Write(b []byte) (n int, err error) {
+	output := windows.Handle(s.f.Fd())
+	var mode uint32
+	if err := windows.GetConsoleMode(output, &mode); err != nil {
+		return 0, err
+	}
+	defer func() {
+		if restored := windows.SetConsoleMode(output, mode); err == nil {
+			err = restored
+		}
+	}()
+	if err := windows.SetConsoleMode(output, mode|windows.ENABLE_PROCESSED_OUTPUT|windows.ENABLE_VIRTUAL_TERMINAL_PROCESSING); err != nil {
+		return 0, err
+	}
+	if len(b) == 0 {
+		return 0, nil
+	}
+	return s.f.Write(b)
 }
 
 func openScreen(in, out *os.File) *screen {
@@ -34,14 +80,7 @@ func openScreen(in, out *os.File) *screen {
 		restoreInput()
 		windows.SetConsoleMode(output, o)
 	}
-	s.size = func() (int, int) {
-		var info windows.ConsoleScreenBufferInfo
-		if windows.GetConsoleScreenBufferInfo(output, &info) != nil {
-			return 0, 0
-		}
-		w := info.Window
-		return int(w.Right-w.Left) + 1, int(w.Bottom-w.Top) + 1
-	}
+	s.size = func() (int, int) { return terminalSize(out) }
 	return s
 }
 

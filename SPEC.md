@@ -208,6 +208,28 @@ command-specific usage, examples and quoting guidance. `-h`
 and `--help` work without a project. No arguments after the
 program-argument delimiter are interpreted as CLI flags.
 
+### Human-readable output
+
+Style and wrap text for a person at a terminal. Decide for
+stdout and stderr separately. A stream that is not a terminal
+gets plain text without escape sequences or wrapping. A
+non-empty NO_COLOR, TERM=dumb and a console without virtual
+terminal support turn colors off. The picker then still
+highlights the selection.
+
+Color never carries meaning alone: the text states every
+status, warning and error. Use the terminal's own palette.
+Break long commands in launch steps between arguments only and
+mark each broken line as continued. Print the attach command and
+help examples on one line for copying. If a table is wider than the terminal, move
+the full ID and details below the name instead of dropping a
+column.
+
+Escape control characters in repository data before styling.
+Give child processes the original streams and an unchanged
+console mode. JSON, completion and child output are never
+styled. The human layout is not a stable interface.
+
 ## 5. Command semantics
 
 ### list

@@ -65,7 +65,7 @@ echo child >&2
 exit 42`, 0755)
 			asked := answer(t, false)
 			_, stderr := invoke(t, 1, run...)
-			if !strings.Contains(stderr, tc.command) || !strings.Contains(stderr, "in "+dir) || !strings.Contains(stderr, "sets BUILD_MODE") || strings.Contains(stderr, "configured") || len(*asked) != 1 {
+			if !strings.Contains(stderr, tc.command) || !strings.Contains(stderr, "Directory    "+dir+"\n") || !strings.Contains(stderr, "sets BUILD_MODE") || strings.Contains(stderr, "configured") || len(*asked) != 1 {
 				t.Fatal(stderr)
 			}
 			if _, err := os.Stat(filepath.Join(dir, "marker")); !os.IsNotExist(err) {

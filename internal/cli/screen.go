@@ -327,17 +327,11 @@ func (p *picker) handle(k string) bool {
 }
 
 // Clip before styling and reserve a cell at the right edge to avoid
-// autowrap. Account for combining marks and wide CJK/emoji cells.
+// autowrap.
 func fit(s string, width int) string {
 	var b strings.Builder
 	for _, c := range s {
-		size := 1
-		switch {
-		case unicode.Is(unicode.Mn, c):
-			size = 0
-		case c >= 0x1100 && c <= 0x115f || c >= 0x2e80 && c <= 0xa4cf || c >= 0xac00 && c <= 0xd7a3 || c >= 0xf900 && c <= 0xfaff || c >= 0xff01 && c <= 0xff60 || c >= 0x1f300:
-			size = 2
-		}
+		size := runeCells(c)
 		if width < size {
 			break
 		}
@@ -391,15 +385,17 @@ func (p *picker) frame(width, height int) string {
 	}
 	const reset = "\x1b[0m"
 	accent, muted, highlight, heading := "\x1b[1;36m", "\x1b[2m", "\x1b[1;7;36m", "\x1b[1m"
-	if os.Getenv("NO_COLOR") != "" {
+	color := os.Getenv("NO_COLOR") == ""
+	if !color {
 		accent, highlight = heading, "\x1b[7m"
 	}
 	var b strings.Builder
 	row := 0
-	line := func(style, text string) {
+	put := func(style, fitted string) {
 		row++
-		fmt.Fprintf(&b, "\x1b[%d;1H%s%s%s\x1b[K", row, style, fit(text, width), reset)
+		fmt.Fprintf(&b, "\x1b[%d;1H%s%s%s\x1b[K", row, style, fitted, reset)
 	}
+	line := func(style, text string) { put(style, fit(text, width)) }
 	title := fmt.Sprintf("  runs   %d/%d   %s", len(p.rows), len(p.Configurations), display(p.Root))
 	if roomy {
 		line(highlight, title)
@@ -468,7 +464,13 @@ func (p *picker) frame(width, height int) string {
 		if i == p.cursor {
 			mark, style = "›", highlight
 		}
-		line(style, columns(fmt.Sprintf(" %s %4d  ", mark, s.Index), display(s.Name), kind(s), statusText(s)))
+		status := statusText(s)
+		text := fit(columns(fmt.Sprintf(" %s %4d  ", mark, s.Index), display(s.Name), kind(s), status), width)
+		// The status is the last column. Color it after clipping.
+		if at := strings.LastIndex(text, status); color && style == "" && width >= 54 && statusStyle(s) != "" && at >= 0 {
+			text = text[:at] + "\x1b[" + statusStyle(s) + "m" + text[at:]
+		}
+		put(style, text)
 	}
 	source, desc, preview := "", "", ""
 	if len(p.rows) > 0 {

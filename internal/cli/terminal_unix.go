@@ -20,16 +20,22 @@ func terminal(stream any) bool {
 	return err == nil
 }
 
+// terminalSize returns columns and rows, or 0 if they are unknown.
+func terminalSize(f *os.File) (int, int) {
+	ws, err := unix.IoctlGetWinsize(int(f.Fd()), unix.TIOCGWINSZ)
+	if err != nil {
+		return 0, 0
+	}
+	return int(ws.Col), int(ws.Row)
+}
+
+// styledOutput returns a writer for text with SGR sequences.
+func styledOutput(f *os.File) (io.Writer, bool) { return f, true }
+
 func openScreen(in, out *os.File) *screen {
 	s := openKeys(in, false)
 	if s != nil {
-		s.size = func() (int, int) {
-			ws, err := unix.IoctlGetWinsize(int(out.Fd()), unix.TIOCGWINSZ)
-			if err != nil {
-				return 0, 0
-			}
-			return int(ws.Col), int(ws.Row)
-		}
+		s.size = func() (int, int) { return terminalSize(out) }
 	}
 	return s
 }

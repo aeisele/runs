@@ -6,6 +6,7 @@ import fcntl
 import os
 from pathlib import Path
 import pty
+import re
 import select
 import shutil
 import signal
@@ -15,6 +16,9 @@ import tempfile
 import termios
 import time
 from xml.sax.saxutils import quoteattr
+
+
+SGR = re.compile(rb"\x1b\[[0-9;]*m")
 
 
 def read_terminal(fd):
@@ -60,7 +64,9 @@ def watch(path):
     return opened
 
 
-def session(directory, command, steps, expected_status=0, term="dumb", iflag=0):
+def session(directory, command, steps, expected_status=0, term="dumb", iflag=0, styled=False, env={}):
+    """Match the steps against the output. Colors are removed first unless
+    the steps check them."""
     pid, fd = pty.fork()
     if pid == 0:
         if iflag:
@@ -68,7 +74,8 @@ def session(directory, command, steps, expected_status=0, term="dumb", iflag=0):
             mode[0] |= iflag
             termios.tcsetattr(0, termios.TCSANOW, mode)
         os.chdir(directory)
-        os.environ.update(HOME=str(directory), HISTFILE="/dev/null", TERM=term)
+        os.environ.pop("NO_COLOR", None)
+        os.environ.update(HOME=str(directory), HISTFILE="/dev/null", TERM=term, **env)
         os.execvp(command[0], command)
 
     try:
@@ -87,6 +94,8 @@ def session(directory, command, steps, expected_status=0, term="dumb", iflag=0):
                 if not chunk:
                     raise AssertionError(f"{command} exited early: {pending!r}")
                 pending += chunk
+                if not styled:
+                    pending = SGR.sub(b"", pending)
             if expected:
                 pending = pending.split(expected.encode(), 1)[1]
                 if expected == "\x1b[?1049l":
@@ -131,6 +140,45 @@ def test(root):
     wrapper = root / "gradlew"
     wrapper.write_text("#!/bin/sh\ntouch invoked\nexit 42\n")
     wrapper.chmod(0o755)
+    # Only a terminal that can show colors gets them, per stream.
+    number, code = "\x1b[36m[2]\x1b[0m \x1b[1mBingo\x1b[0m", "\x1b[1;31mE_CONFIG_NOT_FOUND\x1b[0m"
+    session(root, ["runs", "show", "2"], [("", number)], term="xterm", styled=True)
+    session(root, ["runs", "run", "x"], [("", code)], expected_status=3, term="xterm", styled=True)
+    for term, env in [("dumb", {}), ("", {}), ("xterm", {"NO_COLOR": "1"})]:
+        session(root, ["runs", "show", "2"], [("", "[2] Bingo")], term=term, styled=True, env=env)
+        session(root, ["runs", "run", "x"], [("", "E_CONFIG_NOT_FOUND  ")], expected_status=3, term=term, styled=True, env=env)
+    # One command that writes to both streams colors only the terminal.
+    broken = configs / "broken.run.xml"
+    broken.write_text("<")
+    for redirect, plain, colored in [
+        (">", "2  Bingo  ", "\x1b[1;31mE_INVALID_XML\x1b[0m"),
+        ("2>", "E_INVALID_XML  ", "\x1b[36m2\x1b[0m  \x1b[1mBingo\x1b[0m"),
+    ]:
+        session(root, ["sh", "-c", f"runs list {redirect}../captured; cat ../captured"], [
+            ("", colored),
+            ("", plain),
+        ], term="xterm", styled=True)
+        assert b"\x1b" not in (root.parent / "captured").read_bytes()
+    broken.unlink()
+    session(root, ["runs", "run", "2"], [
+        ("", "\x1b[1mRun? [Y/n] \x1b[0m"),
+        (raw(b"n"), "Cancelled"),
+    ], expected_status=1, term="xterm", styled=True)
+    # A narrow terminal wraps between arguments and stacks the list.
+    narrow = ["sh", "-c", "stty cols 60 && exec runs \"$@\"", "sh"]
+    session(root, narrow + ["list"], [
+        ("", "Status\r\n   Full ID\r\n0  My App"),
+        ("", "\r\n   intellij:.run/Test 0.run.xml#0\r\n"),
+    ], term="xterm")
+    session(root, narrow + ["show", "2"], [("", "-cp \\\r\n" + " " * 18 + "<main runtime classpath>")], term="xterm")
+    # Output after the picker uses the size the terminal has by then.
+    session(root, ["runs", "run"], [
+        (lambda fd: resize(fd, 24, 120), "Enter run"),
+        (lambda fd: resize(fd, 24, 48), "Enter run"),
+        ("\r", "-cp \\\r\n" + " " * 18 + "<main runtime"),
+        ("", "Run? [Y/n] "),
+        (raw(b"n"), "Cancelled"),
+    ], expected_status=1, term="xterm")
     # A dumb terminal cannot draw the picker. Ask for a selector instead.
     for command in [["runs"], ["runs", "run"]]:
         session(root, command, [("", "E_USAGE")], expected_status=2)

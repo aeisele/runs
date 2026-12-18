@@ -44,6 +44,16 @@ command line. There is no picker for explicit selectors, JSON, `--batch`,
 redirected streams, `TERM=dumb` or completion. See `runs show --help` or
 `runs help run` for more examples.
 
+### Colors and wrapping
+
+At a terminal, runs colors its output and wraps long lines to the window.
+Commands break only between arguments, and each broken line ends with `\`, or
+a backtick on Windows. If the list is wider than the window, the full ID and
+details move below the name. Redirected output is plain and unwrapped, decided for stdout
+and stderr separately. Set `NO_COLOR=1` to turn colors off. `TERM=dumb` does
+the same. Use `--json` rather than the text layout in scripts. The output of
+builds and applications is passed through unchanged.
+
 ### Tab completion
 
 Run the matching command in your shell. To keep it enabled, add the same
@@ -172,14 +182,21 @@ placeholders. Then runs asks:
 
 ```text
 Run [0] Example  ·  Application  ·  intellij:.run/Example.run.xml#0
-  1. Gradle finds the project of module example.main, builds its main classes, resolves the main runtime classpath and selects Java
-     /usr/bin/gradle  (with a temporary init script, run twice)
-     in /path/to/fixture
-     environment inherited
+
+  1. Gradle finds the project of module example.main, builds its main classes,
+     resolves the main runtime classpath and selects Java
+     Command      /usr/bin/gradle
+                  with a temporary init script, run twice
+     Directory    /path/to/fixture
+     Environment  inherited
+
   2. Java starts example.Main
-     <java selected by Gradle> '-Dmode=local demo' -cp <main runtime classpath> example.Main --message 'hello world' '' /path/to/fixture/data
-     in /path/to/fixture/work dir
-     environment inherited, sets APP_ENV
+     Command      <java selected by Gradle> '-Dmode=local demo' -cp \
+                  <main runtime classpath> example.Main --message \
+                  'hello world' '' /path/to/fixture/data
+     Directory    /path/to/fixture/work dir
+     Environment  inherited, sets APP_ENV
+
 Run? [Y/n]
 ```
 

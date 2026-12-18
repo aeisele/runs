@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"runtime/debug"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -90,6 +91,8 @@ func Main(ctx context.Context, args []string, stdin io.Reader, out, stderr io.Wr
 		complete(out, args[1:])
 		return 0
 	}
+	// Child processes inherit the streams themselves, never a printer.
+	text, notes := newPrinter(out), newPrinter(stderr)
 	o, err := parse(args)
 	emit := func(value any, code int) int {
 		if err := json.NewEncoder(out).Encode(value); err != nil {
@@ -104,21 +107,21 @@ func Main(ctx context.Context, args []string, stdin io.Reader, out, stderr io.Wr
 				Diagnostics   []model.Diagnostic `json:"diagnostics"`
 			}{1, ds}, code)
 		}
-		diagnostics(stderr, ds)
+		notes.diagnostics(ds)
 		return code
 	}
 	if err != nil {
 		return fail(2, model.Error("E_USAGE", err.Error(), usageHint(o.command)))
 	}
 	if o.help || o.command == "--version" {
-		text := commandHelp(o.command)
+		help := commandHelp(o.command)
 		if o.command == "--version" {
-			text = "runs " + version() + "\n"
+			help = "runs " + version() + "\n"
 		}
 		if o.json {
-			return emit(map[string]any{"schemaVersion": 1, "text": text}, 0)
+			return emit(map[string]any{"schemaVersion": 1, "text": help}, 0)
 		}
-		fmt.Fprint(out, text)
+		text.help(help)
 		return 0
 	}
 	if o.command == "completion" {
@@ -166,14 +169,14 @@ func Main(ctx context.Context, args []string, stdin io.Reader, out, stderr io.Wr
 		if o.json {
 			return emit(report, 0)
 		}
-		report.print(out, stderr)
+		report.print(text, notes)
 		return 0
 	}
 
 	if pick {
 		term := openScreen(stdin.(*os.File), stderr.(*os.File))
 		if term == nil {
-			diagnostics(stderr, report.Diagnostics)
+			notes.diagnostics(report.Diagnostics)
 			return needSelector()
 		}
 		p := pickConfiguration(ctx, term, stderr, offer(report, specs, o.overrides), o, func(workspace bool) (choices, *model.Diagnostic) {
@@ -184,9 +187,11 @@ func Main(ctx context.Context, args []string, stdin io.Reader, out, stderr io.Wr
 			r, specs := scan(root, workspace)
 			return offer(r, specs, o.overrides), nil
 		})
-		// The picker hides the normal screen and can replace the scan.
+		// The picker hides the normal screen and can replace the scan. The
+		// terminal can have a new size.
 		report, specs, root = p.inventory, p.specs, p.Root
-		diagnostics(stderr, report.Diagnostics)
+		text, notes = newPrinter(out), newPrinter(stderr)
+		notes.diagnostics(report.Diagnostics)
 		if !p.accepted {
 			if len(specs) == 0 {
 				return fail(3, model.Error("E_CONFIG_NOT_FOUND", report.emptyMessage(), emptyHint))
@@ -219,22 +224,19 @@ func Main(ctx context.Context, args []string, stdin io.Reader, out, stderr io.Wr
 				Launch any `json:"launch"`
 			}{1, spec, launch}, 0)
 		}
-		heading(out, spec.Summary, statusText(spec.Summary))
-		application(out, spec.Application)
-		if b := spec.Build; b != nil {
-			detail(out, "Arguments", fmt.Sprintf("%q", b.Args().Redacted()))
-			detail(out, "Directory", b.WorkingDir)
-			environment(out, b.Env, b.InheritEnv)
-		}
-		fmt.Fprintln(out)
+		text.configuration(spec)
+		fmt.Fprintln(text)
 		if plan.Blocked {
-			fmt.Fprintln(out, "Running it is blocked. See the diagnostics.")
+			fmt.Fprintln(text, text.style(red, "Running it is blocked.")+" See the diagnostics.")
 		} else {
-			fmt.Fprintln(out, "Running it starts")
-			launchSteps(out, plan)
-			launchNotes(out, plan)
+			fmt.Fprintln(text, text.style(bold, "Running it starts"))
+			launchSteps(text, plan)
+			launchNotes(text, plan)
 		}
-		diagnostics(stderr, plan.Diagnostics)
+		if len(plan.Diagnostics) > 0 {
+			gap(text, notes)
+			notes.diagnostics(plan.Diagnostics)
+		}
 		return 0
 	}
 
@@ -260,12 +262,12 @@ func Main(ctx context.Context, args []string, stdin io.Reader, out, stderr io.Wr
 	}
 	var summary bytes.Buffer
 	if o.batch && o.quiet {
-		diagnostics(&summary, dropped(plan))
+		notes.to(&summary).diagnostics(dropped(plan))
 	} else {
-		launchSummary(&summary, verb, spec.Summary, plan)
+		launchSummary(notes.to(&summary), verb, spec.Summary, plan)
 	}
 	// Never ask about a summary the user could not see.
-	if _, err := stderr.Write(summary.Bytes()); err != nil && ask != nil {
+	if _, err := notes.Write(summary.Bytes()); err != nil && ask != nil {
 		return 1
 	}
 	if ask != nil && !ask(ctx, verb+"? [Y/n] ") {
@@ -287,7 +289,7 @@ func Main(ctx context.Context, args []string, stdin io.Reader, out, stderr io.Wr
 		return fail(5, *d)
 	}
 	for _, field := range rt.Ignored {
-		fmt.Fprintf(stderr, "Ignoring [%s]  Compile-only dependencies stay off the runtime classpath.\n", display(field))
+		fmt.Fprintf(notes, "%s  Compile-only dependencies stay off the runtime classpath.\n", notes.style(yellow, "Ignoring ["+display(field)+"]"))
 	}
 	var code int
 	if plan.JUnit != nil {
@@ -301,29 +303,6 @@ func Main(ctx context.Context, args []string, stdin io.Reader, out, stderr io.Wr
 	return code
 }
 
-func diagnostics(w io.Writer, ds []model.Diagnostic) {
-	for _, d := range ds {
-		ignored := d.Severity == "warning"
-		if ignored {
-			fmt.Fprint(w, "Ignoring ")
-		}
-		fmt.Fprint(w, d.Code)
-		if d.Source != "" {
-			fmt.Fprint(w, "  ", display(d.Source))
-		}
-		if d.Field != "" {
-			fmt.Fprintf(w, " [%s]", display(d.Field))
-		}
-		fmt.Fprintln(w, " ", d.Message)
-		if d.Hint != "" && !ignored {
-			fmt.Fprintln(w, "  "+d.Hint)
-		}
-		if len(d.Candidates) > 0 {
-			fmt.Fprintln(w, "  ", display(strings.Join(d.Candidates, ", ")))
-		}
-	}
-}
-
 func (r inventory) emptyMessage() string {
 	kind := "shared"
 	if r.workspace {
@@ -332,31 +311,46 @@ func (r inventory) emptyMessage() string {
 	return fmt.Sprintf("No %s configurations found in %s.", kind, display(r.Root))
 }
 
-func (r inventory) print(out, stderr io.Writer) {
+func (r inventory) print(out, stderr printer) {
 	if t := r.Tools; t != nil {
-		fmt.Fprintln(out, display(r.Root), r.Platform)
-		fmt.Fprintf(out, "Java on PATH %q  JAVA_HOME usable=%t\n", t.JavaOnPath, t.JavaHomeUsable)
-		fmt.Fprintf(out, "Gradle project=%t  wrapper %q usable=%t  PATH %q\n", t.GradleProject, t.Gradle.Wrapper, t.Gradle.WrapperUsable, t.Gradle.Installed)
-		fmt.Fprintf(out, "Maven wrapper %q usable=%t  PATH %q\n", t.Maven.Wrapper, t.Maven.WrapperUsable, t.Maven.Installed)
+		out.tools(r.Root, r.Platform, *t)
+		fmt.Fprintln(out)
 	}
 	if len(r.Configurations) == 0 {
-		fmt.Fprintln(out, r.emptyMessage()+"\n"+emptyHint)
+		fmt.Fprintln(out, r.emptyMessage())
+		fmt.Fprintln(out, out.wrap(prose(emptyHint), 0, 0, ""))
 	} else {
-		table(out, r.Configurations)
+		out.table(r.Configurations)
 		suffix := ""
 		if r.workspace {
 			suffix = " --workspace"
 		}
-		fmt.Fprintf(out, "\nTry runs show 0%s or runs run 0%s. Numbers may change. Use full IDs in scripts.\n", suffix, suffix)
-		for _, s := range r.Configurations {
-			if statusText(s) == "ignorable" {
-				fmt.Fprintln(out, "Ignorable entries launch with --ignore-unsupported, without their unsupported settings.")
-				break
-			}
+		hint := fmt.Sprintf("Try runs show 0%s or runs run 0%s. Numbers may change. Use full IDs in scripts.", suffix, suffix)
+		fmt.Fprintf(out, "\n%s\n", out.style(dim, out.wrap(prose(hint), 0, 0, "")))
+		if slices.ContainsFunc(r.Configurations, func(s model.Summary) bool { return statusText(s) == "ignorable" }) {
+			hint = "Ignorable entries launch with --ignore-unsupported, without their unsupported settings."
+			fmt.Fprintln(out, out.style(dim, out.wrap(prose(hint), 0, 0, "")))
+		}
+	}
+	// One file can hold many entries, so name the entry above its blockers.
+	// Repeating the name for each of them could multiply a large file.
+	groups := 0
+	group := func() {
+		if groups++; groups == 1 {
+			gap(out, stderr)
+		} else {
+			fmt.Fprintln(stderr)
 		}
 	}
 	for _, s := range r.Configurations {
-		diagnostics(stderr, s.Diagnostics)
+		if len(s.Diagnostics) > 0 {
+			group()
+			stderr.heading("", s)
+			stderr.diagnostics(s.Diagnostics)
+		}
 	}
-	diagnostics(stderr, r.Diagnostics)
+	if len(r.Diagnostics) > 0 {
+		group()
+		stderr.diagnostics(r.Diagnostics)
+	}
 }

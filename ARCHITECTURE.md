@@ -165,6 +165,11 @@ source project data. Help and completion bypass the execution
 pipeline. Menu choices return to the ordinary show, run or debug
 path, including the launch summary and confirmation.
 
+Write human-readable text through a printer that holds the
+color and width of one stream. It styles and wraps only on a
+terminal. Pass the original streams, not a printer, to child
+processes so that they inherit the file descriptors.
+
 Use an alternate terminal screen on stderr with a pure selection
 model and bounded rendering. Platform adapters read individual
 keys without buffering the child's input. Restore original modes

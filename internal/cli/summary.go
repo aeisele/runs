@@ -20,15 +20,19 @@ import (
 
 // launchSummary describes every process a launch starts. run and debug print
 // it before asking, and show prints the same steps.
-func launchSummary(w io.Writer, verb string, s model.Summary, p planner.Plan) {
-	heading := fmt.Sprintf("%s [%d] %s  ·  %s  ·  %s", verb, s.Index, display(s.Name), kind(s), display(s.ID))
+func launchSummary(w printer, verb string, s model.Summary, p planner.Plan) {
+	rest := []string{w.style(dim, display(s.ID))}
 	if s.Workspace != "" {
-		heading += "  ·  private, " + s.Workspace
+		rest = append(rest, "private, "+s.Workspace)
 	}
-	fmt.Fprintln(w, heading)
+	w.heading(verb, s, rest...)
 	launchSteps(w, p)
 	launchNotes(w, p)
-	diagnostics(w, dropped(p))
+	if ds := dropped(p); len(ds) > 0 {
+		fmt.Fprintln(w)
+		w.diagnostics(ds)
+	}
+	fmt.Fprintln(w)
 }
 
 // dropped lists the settings --ignore-unsupported removes. They are reported
@@ -43,17 +47,14 @@ func dropped(p planner.Plan) []model.Diagnostic {
 	return ds
 }
 
-func launchSteps(w io.Writer, p planner.Plan) {
+func launchSteps(w printer, p planner.Plan) {
 	if b := p.Invocation; b != nil {
 		title := "Gradle runs the tasks"
 		if len(p.Steps) > 0 && p.Steps[0].Kind == "invoke_maven" {
 			title = "Maven runs the goals"
 		}
-		words := executable(b.Executable)
-		for _, arg := range b.Args.Redacted() {
-			words = append(words, quoteArg(arg))
-		}
-		step(w, 1, title, strings.Join(words, " "), b.WorkingDir, environmentText(b.Env, b.InheritEnv))
+		words := append(executable(b.Executable), quoteArgs(b.Args.Redacted())...)
+		step(w, 1, title, words, b.WorkingDir, environmentText(b.Env, b.InheritEnv))
 		return
 	}
 	app := p.App
@@ -80,17 +81,13 @@ func launchSteps(w io.Writer, p planner.Plan) {
 		parts = append(parts, "selects Java")
 	}
 	title := strings.Join(parts[:len(parts)-1], ", ") + " and " + parts[len(parts)-1]
-	gradle := strings.Join(executable(p.Gradle), " ") + "  (with a temporary init script, run twice)"
-	step(w, 1, display(title), gradle, p.Root, "inherited")
+	step(w, 1, title, executable(p.Gradle), p.Root, "inherited", "with a temporary init script, run twice")
 
 	java := "<java selected by Gradle>"
 	if p.Java != "" {
 		java = quoteArg(p.Java)
 	}
-	words := []string{java}
-	for _, arg := range app.VMArgs.Redacted() {
-		words = append(words, quoteArg(arg))
-	}
+	words := append([]string{java}, quoteArgs(app.VMArgs.Redacted())...)
 	words = append(words, "-cp", "<"+scope+" runtime classpath>")
 	if t := p.JUnit; t != nil {
 		title = "Java runs the JUnit " + t.Selector + " " + t.Target()
@@ -101,9 +98,7 @@ func launchSteps(w io.Writer, p planner.Plan) {
 	} else {
 		title = "Java starts " + app.MainClass
 		words = append(words, quoteArg(app.MainClass))
-		for _, arg := range app.ProgramArgs.Redacted() {
-			words = append(words, quoteArg(arg))
-		}
+		words = append(words, quoteArgs(app.ProgramArgs.Redacted())...)
 	}
 	if d := p.Debug; d != nil {
 		title += " with a debugger port on " + d.Address
@@ -119,7 +114,7 @@ func launchSteps(w io.Writer, p planner.Plan) {
 			}
 		}
 	}
-	step(w, 2, display(title), strings.Join(words, " "), app.WorkingDir, environmentText(app.Env, app.InheritEnv), notes...)
+	step(w, 2, title, words, app.WorkingDir, environmentText(app.Env, app.InheritEnv), notes...)
 }
 
 // executable shows the program that starts first: cmd.exe for a Windows
@@ -132,30 +127,49 @@ func executable(exe string) []string {
 	return words
 }
 
-func step(w io.Writer, n int, title, command, dir, env string, notes ...string) {
-	fmt.Fprintf(w, "  %d. %s\n", n, title)
-	fmt.Fprintf(w, "     %s\n", command)
-	for _, note := range notes {
-		fmt.Fprintf(w, "     %s\n", note)
+// step prints one process. A command broken over several lines carries the
+// shell's continuation mark, so that no part of it looks complete.
+func step(w printer, n int, title string, command []string, dir, env string, notes ...string) {
+	fmt.Fprintf(w, "\n  %d. %s\n", n, w.style(bold, w.wrap(prose(display(title)), 5, 5, "")))
+	more := ` \`
+	if runtime.GOOS == "windows" {
+		more = " `"
 	}
-	fmt.Fprintf(w, "     in %s\n", display(dir))
-	fmt.Fprintf(w, "     environment %s\n", env)
+	w.row(5, "Command", w.style(cyan, w.wrap(command, valueColumn, valueColumn, more)))
+	for _, note := range notes {
+		w.row(5, "", w.style(dim, note))
+	}
+	w.row(5, "Directory", display(dir))
+	w.row(5, "Environment", w.wrap(prose(env), valueColumn, valueColumn, ""))
 }
 
-func launchNotes(w io.Writer, p planner.Plan) {
+func launchNotes(w printer, p planner.Plan) {
+	var notes []string
+	attach := ""
 	if p.Wrapper {
-		fmt.Fprintln(w, "  The repository wrapper may download its declared build tool distribution.")
+		notes = append(notes, "The repository wrapper may download its declared build tool distribution.")
 	}
 	if p.App != nil && slices.Contains(p.App.Defaulted, "buildBeforeLaunch") {
-		fmt.Fprintln(w, "  No before-launch list is configured. runs builds as IntelliJ's Make default does.")
+		notes = append(notes, "No before-launch list is configured. runs builds as IntelliJ's Make default does.")
 	}
 	if d := p.Debug; d != nil {
 		if d.Suspend {
-			fmt.Fprintln(w, "  The JVM waits for a debugger before running any code.")
+			notes = append(notes, "The JVM waits for a debugger before running any code.")
 		}
 		// jdb -attach means shared memory on Windows. Name the socket connector.
 		host, port, _ := strings.Cut(d.Address, ":")
-		fmt.Fprintf(w, "  Attach for example with jdb -connect com.sun.jdi.SocketAttach:hostname=%s,port=%s\n", host, port)
+		attach = fmt.Sprintf("jdb -connect com.sun.jdi.SocketAttach:hostname=%s,port=%s", host, port)
+		notes = append(notes, "Attach a debugger, for example with")
+	}
+	if len(notes) > 0 {
+		fmt.Fprintln(w)
+	}
+	for _, note := range notes {
+		fmt.Fprintln(w, "  "+w.wrap(prose(note), 2, 4, ""))
+	}
+	// Keep the command on one line, so that it can be copied.
+	if attach != "" {
+		fmt.Fprintln(w, "    "+w.style(cyan, attach))
 	}
 }
 
@@ -195,6 +209,14 @@ func quoteArg(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", escape) + "'"
 }
 
+func quoteArgs(args []string) []string {
+	words := make([]string, len(args))
+	for i, arg := range args {
+		words[i] = quoteArg(arg)
+	}
+	return words
+}
+
 // prompter returns nil when stdin and stderr cannot confirm a launch.
 // Tests replace it to script an answer.
 var prompter = func(stdin io.Reader, stderr io.Writer) func(context.Context, string) bool {
@@ -204,7 +226,8 @@ var prompter = func(stdin io.Reader, stderr io.Writer) func(context.Context, str
 		return nil
 	}
 	return func(ctx context.Context, question string) bool {
-		return confirm(ctx, out, question, func() *screen { return openKeys(in, true) })
+		p := newPrinter(out)
+		return confirm(ctx, p, p.style(bold, question), func() *screen { return openKeys(in, true) })
 	}
 }
 

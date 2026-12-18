@@ -246,6 +246,14 @@ read only after the toggle, that a changed root and shifted
 numbers reach the launch, and that its summary lists the dropped
 settings.
 
+## Milestone 1P: Readable output
+
+Style and lay out [human-readable output](SPEC.md#human-readable-output)
+on a terminal. Keep redirected output plain and JSON unchanged.
+Verify in a real terminal that each stream decides for itself, that
+NO_COLOR and dumb terminals get no escape sequences, and that narrow
+terminals wrap commands between arguments.
+
 ## Required test matrix
 
 | Scenario | Expected result |

@@ -135,7 +135,7 @@ func TestConfirmationSummary(t *testing.T) {
 	_, stderr = invoke(t, 1, "run", "0", "--module", ":", "--", "--token", "secret", "two words", "-DB_PASSWORD", "secret")
 	for _, part := range []string{"Run [0] Example  ·  Application  ·  intellij:.run/Example.run.xml#0", "Gradle finds project :, builds its main classes, resolves the main runtime classpath and selects Java",
 		wrapper, "<java selected by Gradle> '-Dmode=local demo' -cp <main runtime classpath> example.Main --message 'hello world' ''", "--token '<redacted>' 'two words'",
-		string(filepath.Separator) + "work dir\n", "environment inherited, sets APP_ENV", "Cancelled"} {
+		string(filepath.Separator) + "work dir\n", "Environment  inherited, sets APP_ENV", "Cancelled"} {
 		if !strings.Contains(stderr, part) {
 			t.Errorf("missing %q in\n%s", part, stderr)
 		}
