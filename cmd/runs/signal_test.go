@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -48,7 +49,7 @@ func TestTerminationStopsChild(t *testing.T) {
 		{"query", application, "trap 'echo stopped >> \"$LOG\"; exit 0' INT\n" + waits, "", 5, "started stopped"},
 		{"java", application, answers, "trap 'echo stopped >> \"$LOG\"; exit 42' INT\n" + waits, 42, "query query started stopped"},
 	} {
-		for _, sig := range []os.Signal{os.Interrupt, syscall.SIGTERM} {
+		for _, sig := range []os.Signal{os.Interrupt, syscall.SIGTERM, syscall.SIGHUP} {
 			t.Run(tc.name+" "+sig.String(), func(t *testing.T) {
 				var stderr bytes.Buffer
 				l := startSignalled(t, binary, tc.config, tc.gradlew, tc.java, &stderr)
@@ -74,6 +75,29 @@ func TestTerminationStopsChild(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// nohup starts runs with SIGHUP ignored, so that a launch outlives its
+// terminal. Listening for the signal would undo that.
+func TestIgnoredHangupKeepsChild(t *testing.T) {
+	t.Setenv("RUNS", signalBinary(t))
+	script := filepath.Join(t.TempDir(), "ignoring")
+	if err := os.WriteFile(script, []byte("#!/bin/sh\ntrap '' HUP\nexec \"$RUNS\" \"$@\"\n"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	gradlew := "trap 'echo stopped >> \"$LOG\"; exit 42' INT\necho started >> \"$LOG\"\ni=0\nwhile [ ! -e \"$LOG.sent\" ] && [ $i -lt 100 ]; do sleep 0.1; i=$((i+1)); done\nsleep 0.5\necho finished >> \"$LOG\"\n"
+	var stderr bytes.Buffer
+	l := startSignalled(t, script, "gradle-tasks/.run/Record.run.xml", gradlew, "", &stderr)
+	l.await(t, func() bool { return l.log() == "started" })
+	if err := l.cmd.Process.Signal(syscall.SIGHUP); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(l.logFile+".sent", nil, 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.cmd.Wait(); err != nil || l.log() != "started finished" {
+		t.Errorf("got %v and child log %q\n%s", err, l.log(), stderr.String())
 	}
 }
 
@@ -132,6 +156,10 @@ func signalBinary(t *testing.T) string {
 	if runtime.GOOS == "windows" {
 		t.Skip("Windows has no SIGTERM to send")
 	}
+	// Catching SIGHUP resets it for children, also if the tests run in nohup.
+	hangups := make(chan os.Signal, 1)
+	signal.Notify(hangups, syscall.SIGHUP)
+	t.Cleanup(func() { signal.Stop(hangups) })
 	binary := filepath.Join(t.TempDir(), "runs")
 	if out, err := exec.Command("go", "build", "-o", binary, ".").CombinedOutput(); err != nil {
 		t.Fatalf("build CLI: %v\n%s", err, out)

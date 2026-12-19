@@ -47,6 +47,25 @@ def raw(data):
     return send
 
 
+def hang_up(fd):
+    """Send the signal of a closing terminal but keep the terminal open."""
+    os.killpg(os.tcgetpgrp(fd), signal.SIGHUP)
+    time.sleep(0.2)
+
+
+def answer_while_blocked(fd):
+    """Hang up after the answer was read but before runs could print it."""
+    terminal = os.open(f"/proc/{os.tcgetpgrp(fd)}/fd/0", os.O_RDWR | os.O_NOCTTY)
+    try:
+        termios.tcflow(terminal, termios.TCOOFF)
+        raw(b"y")(fd)
+        time.sleep(0.3)
+        hang_up(fd)
+        termios.tcflow(terminal, termios.TCOON)
+    finally:
+        os.close(terminal)
+
+
 def watch(path):
     """Return a function that tells whether the file was opened since the
     last call. Only Linux reports this, elsewhere it returns None."""
@@ -215,6 +234,32 @@ def test(root):
         ("", "Debug? [Y/n] "),
         (raw(b"q"), "Cancelled"),
     ], expected_status=1)
+    # A closing terminal cancels the question, also right after the answer.
+    session(root, ["runs", "run", "2"], [
+        ("", "Run? [Y/n] "),
+        (hang_up, "Cancelled"),
+    ], expected_status=1)
+    if sys.platform == "linux":
+        session(root, ["runs", "run", "2"], [
+            ("", "Run? [Y/n] "),
+            (answer_while_blocked, "yes"),
+            ("", "Cancelled"),
+        ], expected_status=1)
+    # Started with the signal ignored, runs keeps waiting for keys.
+    ignoring = ["sh", "-c", "trap '' HUP; exec runs \"$@\"", "sh"]
+    session(root, ignoring + ["run", "2"], [
+        ("", "Run? [Y/n] "),
+        (hang_up, ""),
+        (raw(b"n"), "no"),
+        ("", "Cancelled"),
+    ], expected_status=1)
+    session(root, ignoring + ["run"], [
+        ("", "›    0  My App"),
+        (hang_up, ""),
+        ("\x1b[B", "›    1  Danger"),
+        ("\x1b[B\r", "Run? [Y/n] "),
+        (raw(b"n"), "Cancelled"),
+    ], expected_status=1, term="xterm")
     assert not (root / "invoked").exists()
 
     session(root, ["runs"], [

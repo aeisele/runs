@@ -521,8 +521,9 @@ so the agent's own permission prompt is the only confirmation left. Allow
 
 Once Java or a configured build tool starts, its normal exit status passes
 through, including values that overlap CLI codes. On Unix an interrupt or
-SIGTERM sent to `runs` interrupts the immediate child, which has three seconds
-to exit before it is killed. On Windows Ctrl-C ends the immediate process.
+SIGTERM sent to `runs`, or closing its terminal, interrupts the immediate
+child, which has three seconds to exit before it is killed. Under `nohup` a
+launch survives its terminal. On Windows Ctrl-C ends the immediate process.
 Ending `runs` itself there, as Task Manager does, or with `kill -9` on Unix can
 leave the child running. Descendant processes and build daemons may survive.
 

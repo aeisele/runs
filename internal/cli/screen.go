@@ -9,7 +9,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"syscall"
 	"unicode"
 	"unicode/utf8"
 
@@ -38,7 +37,7 @@ type choices struct {
 // toggled settings and is accepted unless the user cancelled. load scans
 // again with or without private configurations.
 func pickConfiguration(ctx context.Context, term *screen, out io.Writer, c choices, o options, load func(workspace bool) (choices, *model.Diagnostic)) *picker {
-	ctx, stop := signal.NotifyContext(ctx, syscall.SIGTERM, syscall.SIGHUP)
+	ctx, stop := signal.NotifyContext(ctx, stopSignals...)
 	defer stop()
 	defer term.restore()
 	fmt.Fprint(out, "\x1b[?1049h\x1b[?25l")

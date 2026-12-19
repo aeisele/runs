@@ -328,8 +328,10 @@ Inherit standard streams for foreground applications.
 
 Implement cancellation and signal handling with
 platform-specific code where necessary. On Unix, stop the
-child on SIGTERM as on an interrupt. Do not handle the
-closing of a Windows console, which ends the child too.
+child on SIGTERM and SIGHUP as on an interrupt, but leave
+SIGHUP ignored if runs was started that way, as by nohup. Do
+not handle the closing of a Windows console, which ends the
+child too.
 
 Document process-tree termination limitations.
 

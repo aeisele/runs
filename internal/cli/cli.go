@@ -89,6 +89,16 @@ func version() string {
 	return "(devel)"
 }
 
+// stopSignals end the picker, the question and a launch like an interrupt.
+// SIGHUP stays ignored if runs was started that way, as by nohup. Decide once
+// and early: Go no longer reports a signal as ignored after listening for it.
+var stopSignals = func() []os.Signal {
+	if signal.Ignored(syscall.SIGHUP) {
+		return []os.Signal{syscall.SIGTERM}
+	}
+	return []os.Signal{syscall.SIGTERM, syscall.SIGHUP}
+}()
+
 func Main(ctx context.Context, args []string, stdin io.Reader, out, stderr io.Writer) int {
 	if len(args) > 0 && args[0] == "__complete" {
 		complete(out, args[1:])
@@ -273,18 +283,19 @@ func Main(ctx context.Context, args []string, stdin io.Reader, out, stderr io.Wr
 	if _, err := notes.Write(summary.Bytes()); err != nil && ask != nil {
 		return 1
 	}
-	if ask != nil && !ask(ctx, verb+"? [Y/n] ") {
-		fmt.Fprintln(stderr, "Cancelled. Nothing was started.")
-		return 1
-	}
-	// SIGTERM would end runs alone and leave the child behind. Stop the
-	// child as on an interrupt. Windows ends console processes itself and
-	// Go reports a closing console as SIGTERM: handling it would kill a
-	// JVM that is already shutting down.
+	// SIGTERM and the SIGHUP of a closing terminal would end runs alone and
+	// can leave the child behind. Stop the child as on an interrupt. Windows
+	// ends console processes itself and Go reports a closing console as
+	// SIGTERM: handling it would kill a JVM that is already shutting down.
+	// Listen before asking, so that no signal is lost after the answer.
 	if runtime.GOOS != "windows" {
 		var stop context.CancelFunc
-		ctx, stop = signal.NotifyContext(ctx, syscall.SIGTERM)
+		ctx, stop = signal.NotifyContext(ctx, stopSignals...)
 		defer stop()
+	}
+	if ask != nil && (!ask(ctx, verb+"? [Y/n] ") || ctx.Err() != nil) {
+		untilSignal(ctx, func() { fmt.Fprintln(stderr, "Cancelled. Nothing was started.") })
+		return 1
 	}
 	failNow := fail
 	fail = func(code int, ds ...model.Diagnostic) int {

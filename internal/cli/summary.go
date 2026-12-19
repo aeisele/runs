@@ -10,7 +10,6 @@ import (
 	"runtime"
 	"slices"
 	"strings"
-	"syscall"
 	"unicode"
 
 	"github.com/aeisele/runs/internal/command"
@@ -236,7 +235,7 @@ var prompter = func(stdin io.Reader, stderr io.Writer) func(context.Context, str
 // keys discards input only after the question was written, even if that
 // write blocked: keys typed before it appeared do not answer it.
 func confirm(ctx context.Context, out io.Writer, question string, open func() *screen) bool {
-	ctx, stop := signal.NotifyContext(ctx, syscall.SIGTERM, syscall.SIGHUP)
+	ctx, stop := signal.NotifyContext(ctx, stopSignals...)
 	defer stop()
 	if _, err := fmt.Fprint(out, question); err != nil {
 		return false
