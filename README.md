@@ -594,7 +594,8 @@ JUnit class, method and inherited-method selection, a `jdb` debugger attach
 and generated Gradle 9.2.1 and Maven 3.10.2 wrappers against direct commands.
 The [CI workflow](.github/workflows/ci.yml) runs unit, Neovim and integration jobs.
 For a version tag it then publishes the archives as a GitHub release.
-On Linux, the release script requires Bash, Go, tar, zip and sha256sum.
+On Linux, the release script requires Bash, Go, tar, zip, unzip, cmp
+and sha256sum.
 It writes archives and verified SHA-256 checksums under `dist/` for Linux
 and macOS on amd64 and arm64, plus Windows amd64.
 
@@ -620,4 +621,5 @@ Be cautious and don't use it with critical or production-level projects.
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE). The executables contain code under the
+[licenses of other projects](THIRD_PARTY_LICENSES).

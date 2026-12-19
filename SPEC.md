@@ -854,8 +854,8 @@ Every release meets these criteria:
   with verified success, failure and no-match behavior.
 - Bash and Zsh completion work without executing project code.
 - The Neovim plugin picks, confirms, repeats and stops launches
-  with real keystrokes. Closing the terminal or Neovim leaves
-  no JVM behind.
+  with real keystrokes. Closing the terminal buffer or Neovim
+  leaves no launched application or test JVM behind.
 - list, show and doctor produce valid deterministic JSON.
 - Passive commands never execute repository code.
 - A Java Gradle Application launches successfully.
@@ -978,6 +978,9 @@ incompatible changes in the release notes.
 The JSON schemaVersion is independent of the release version.
 Increase it only for incompatible changes to the JSON output.
 Added fields keep it.
+
+Every release archive contains the executable, the project's
+license and the notices of all third-party code compiled into it.
 
 Never move or reuse a published tag. The Go module proxy keeps
 the first version it saw. Correct a faulty release with a new
