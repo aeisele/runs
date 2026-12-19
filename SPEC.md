@@ -76,8 +76,7 @@ the repository.
 
 Arguments after -- append to configured program arguments
 for Application and Spring Boot configurations. Reject
-trailing arguments for JUnit and build-tool configurations in
-Milestone 1.
+trailing arguments for JUnit and build-tool configurations.
 
 ### Selectors
 
@@ -276,7 +275,7 @@ Inherit stdin, stdout and stderr.
 Propagate the final child process exit code where
 the platform permits.
 
-Do not offer --json for run in Milestone 1. Child output
+Do not offer --json for run. Child output
 must remain available without JSON framing.
 
 ### debug
@@ -404,7 +403,7 @@ Do not recursively scan arbitrary directories.
 
 Do not follow configuration symlinks outside the root.
 
-## 7. Milestone 1 source formats
+## 7. Source formats
 
 IntelliJ shared run configurations:
 
@@ -420,8 +419,6 @@ Supported configuration kinds:
 3. Gradle, containing explicitly configured tasks.
 4. Maven, containing explicitly configured goals.
 5. JUnit, using a Gradle JVM test source set.
-
-Implement the Application vertical slice first.
 
 ### Private IntelliJ configurations
 
@@ -647,7 +644,7 @@ declarative dependency manifests.
 
 Do not edit the user's build files.
 
-For Milestone 1, support conventional non-JPMS JVM
+Support conventional non-JPMS JVM
 applications with a main source set and JUnit with a test source set.
 
 Reject custom classpath modifications, unsupported
@@ -839,15 +836,15 @@ Document that child exit codes can overlap CLI codes.
 
 ## 15. Acceptance criteria
 
-Milestone 1 is complete when:
+Every release meets these criteria:
 
 - Shared IntelliJ configurations are discovered.
 - Duplicate names are handled without guessing.
 - Numbers, names and IDs resolve consistently across commands.
 - CLI help and diagnostics include usable examples.
 - Interactive launches print the summary and start nothing
-  until confirmed. Cancellation and redirected streams
-  without --batch start nothing. Batch launches start
+  until confirmed. Cancellation, and redirected stdin or
+  stderr without --batch, start nothing. Batch launches start
   without a prompt and print the summary unless --quiet.
   Application streams are preserved in every case.
 - Arrow navigation, highlighting, filtering, resizing and terminal
@@ -857,7 +854,8 @@ Milestone 1 is complete when:
   with verified success, failure and no-match behavior.
 - Bash and Zsh completion work without executing project code.
 - The Neovim plugin picks, confirms, repeats and stops launches
-  with real keystrokes.
+  with real keystrokes. Closing the terminal or Neovim leaves
+  no JVM behind.
 - list, show and doctor produce valid deterministic JSON.
 - Passive commands never execute repository code.
 - A Java Gradle Application launches successfully.
@@ -879,7 +877,65 @@ Milestone 1 is complete when:
 - Linux, macOS and Windows behavior is documented and
   tested wherever runners are available.
 
+### Required test matrix
+
+| Scenario | Expected result |
+|---|---|
+| Java single project | Launch succeeds |
+| Kotlin JVM project | Launch succeeds |
+| Gradle multi-project | Dependencies available |
+| IntelliJ Spring Boot configuration | Configured main class starts a real Spring application |
+| Multiple active profiles | Spring observes the requested order and profile-specific properties |
+| No profiles selected | No generated profile override |
+| Spring property overrides | Effective values match and sensitive values stay redacted in CLI output |
+| Unsupported Spring Boot setting or ambiguous precedence | Actionable diagnostic blocks launch |
+| Resources | Available on runtime classpath |
+| JVM options | Properties reach application |
+| Quoted arguments | Boundaries preserved |
+| Empty argument | Preserved |
+| Additional CLI args | Appended |
+| Environment overrides | Applied |
+| Working directory | Correct |
+| Paths with spaces | Correct |
+| Duplicate names | Ambiguity diagnostic |
+| Unknown macro | Execution blocked |
+| Unsupported before step | Execution blocked |
+| Explicitly disabled build | No unintended build |
+| Missing JDK | Actionable diagnostic |
+| Missing wrapper executable | Actionable diagnostic |
+| Declined confirmation | No execution, exit 1 |
+| No terminal and no --batch | No execution, exit 2 |
+| --batch | Summary on stderr, no prompt |
+| --batch --quiet | No summary, warnings and errors kept |
+| Malicious wrapper in passive command | No execution |
+| Child exits 42 | runs exits 42 |
+| Invalid XML | Structured diagnostic |
+| Windows wrapper arguments | Safely preserved or rejected |
+| List positions | Contiguous from zero, unchanged by menu filters |
+| Numeric names and duplicate names | Reachable by full ID |
+| Help, JSON and shell completion | No picker, prompt or project execution |
+| Redirected stdout | No picker, a launch still asks |
+| Terminal cancellation | No launch or persistent state |
+
+### Go/no-go criteria
+
+Continue if the tool can faithfully execute a useful
+subset of real repository configurations without
+requiring repository-specific patches.
+
+Reconsider the product if most configurations require
+IDE-specific project state, custom plugins or substantial
+manual overrides.
+
+The coverage thresholds are intentionally not fixed
+until a representative corpus is measured.
+
 ## 16. Explicitly deferred
+
+Planned work is tracked in
+[GitHub issues](https://github.com/aeisele/runs/issues).
+Starting a deferred item begins with a change to this
+specification.
 
 - VS Code launch.json and tasks.json.
 - Eclipse .launch files.
@@ -895,3 +951,34 @@ Milestone 1 is complete when:
 - Arbitrary shell tasks.
 - Remembered confirmations or approved repositories.
 - A new configuration language.
+
+## 17. Versions
+
+Releases follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html).
+Each release is an annotated Git tag on master such as `v0.1.0`
+or, for a pre-release, `v0.2.0-rc.1`. Do not use build metadata
+such as `+build.1`, which Go does not accept in version tags.
+
+The version covers the interfaces that scripts, editors and
+configurations depend on:
+
+- Commands, options and the way selectors resolve.
+- Exit codes.
+- The structure of the JSON output.
+- Textual configuration IDs.
+- The `:Runs` command and the fields of `vim.g.runs`.
+
+Human-readable output, the wording of diagnostics and the
+internal `__complete` command can change in any release.
+
+Before 1.0.0, increase the minor version for new features and
+incompatible changes, and the patch version for fixes. Name
+incompatible changes in the release notes.
+
+The JSON schemaVersion is independent of the release version.
+Increase it only for incompatible changes to the JSON output.
+Added fields keep it.
+
+Never move or reuse a published tag. The Go module proxy keeps
+the first version it saw. Correct a faulty release with a new
+patch version.

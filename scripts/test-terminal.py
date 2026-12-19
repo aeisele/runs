@@ -190,6 +190,12 @@ def test(root):
             ("", "Run? [Y/n] "),
             (raw(cancel.encode()), "Cancelled"),
         ], expected_status=1)
+    # Redirected stdout rules out the picker, but a launch still asks.
+    session(root, ["sh", "-c", "exec runs run 2 > ../captured"], [
+        ("", "Run? [Y/n] "),
+        (raw(b"n"), "Cancelled"),
+    ], expected_status=1)
+    session(root, ["sh", "-c", "exec runs run > ../captured"], [("", "E_USAGE")], expected_status=2, term="xterm")
     # A terminal that strips the 8th bit must not turn 0xf9 into y or
     # 0x8d into Enter.
     for byte in [b"\xf9", b"\x8d"]:

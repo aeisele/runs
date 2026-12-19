@@ -25,11 +25,12 @@ This is an early proof of concept for JVM projects built with Gradle.
 | IntelliJ Gradle and Maven | Run the configured tasks or goals. No debugging. |
 | IntelliJ Kotlin | Listed, but cannot run. Use an Application configuration with the [generated main class](#supported-intellij-subset). |
 | Other IntelliJ types, such as Compound | Listed, but cannot run. |
-| Eclipse `.launch` and VS Code `launch.json` | Not read. Both are [planned](IMPLEMENTATION.md#milestone-2-vs-code-interoperability). |
+| Eclipse `.launch` and VS Code `launch.json` | Not read. Both are planned ([Eclipse](https://github.com/aeisele/runs/issues/3), [VS Code](https://github.com/aeisele/runs/issues/2)). |
 
 Application, Spring Boot and JUnit configurations do not run in Maven projects
 yet. CI covers Linux, macOS on Intel and Windows, all on amd64. It does not
-cover arm64, which includes Apple silicon.
+cover arm64, which includes Apple silicon. Planned work is in the
+[issues](https://github.com/aeisele/runs/issues).
 
 ## Install
 
@@ -40,10 +41,21 @@ go install github.com/aeisele/runs/cmd/runs@latest
 ```
 
 This installs one executable into `GOBIN`, or `$(go env GOPATH)/bin` if that is
-not set. Put the directory on PATH. There are no published releases yet. To
-build from a checkout, see [Try it](#try-it). The only Go dependency is
-`golang.org/x/sys` for terminal control. Launches also need the project's
-Gradle or Maven wrapper, or the build tool on PATH, and a JDK.
+not set. Put the directory on PATH. The only Go dependency is
+`golang.org/x/sys` for terminal control. To build from a checkout, see
+[Try it](#try-it).
+
+Without Go, download the archive for your platform from the
+[releases](https://github.com/aeisele/runs/releases), check it against
+`SHA256SUMS` and put the executable on PATH. The executables are not signed by
+a registered developer, so macOS and Windows can warn about a downloaded copy.
+
+Launches also need the project's Gradle or Maven wrapper, or the build tool on
+PATH, and a JDK.
+
+Versions follow [Semantic Versioning](https://semver.org/). Before 1.0.0, a new
+minor version can contain incompatible changes, which its release notes name.
+[SPEC.md](SPEC.md#17-versions) lists what the version covers.
 
 ## Choose a configuration
 
@@ -237,7 +249,7 @@ Run [0] Example  ·  Application  ·  intellij:.run/Example.run.xml#0
 Run? [Y/n]
 ```
 
-Enter or `y` starts the launch. Any other key, such as `n`, Esc or Ctrl-C,
+Enter, `y` or `Y` starts the launch. Any other key, such as `n`, Esc or Ctrl-C,
 or end of input cancels, starts nothing and exits 1. Keys typed before the
 question appears are discarded, so they cannot answer it. The answer is a
 single key, so everything typed afterwards reaches the application. Only
@@ -580,6 +592,7 @@ It checks Kotlin, multi-project classpath order, toolchains, Spring Boot,
 JUnit class, method and inherited-method selection, a `jdb` debugger attach
 and generated Gradle 9.2.1 and Maven 3.10.2 wrappers against direct commands.
 The [CI workflow](.github/workflows/ci.yml) runs unit, Neovim and integration jobs.
+For a version tag it then publishes the archives as a GitHub release.
 On Linux, the release script requires Bash, Go, tar, zip and sha256sum.
 It writes archives and verified SHA-256 checksums under `dist/` for Linux
 and macOS on amd64 and arm64, plus Windows amd64.

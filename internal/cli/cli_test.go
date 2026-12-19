@@ -238,6 +238,7 @@ func TestConfirmationKeys(t *testing.T) {
 	}{
 		{[]string{"", "\r"}, true},
 		{[]string{"y"}, true},
+		{[]string{"Y"}, true},
 		{[]string{"", "x", "\r"}, false},
 		{[]string{"\x1bn", "\r"}, false},
 		{[]string{"up", "\r"}, false},
